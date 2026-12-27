@@ -1,0 +1,1388 @@
+defmodule ScrollcardsWeb.HomeLive do
+  use ScrollcardsWeb, :live_view
+
+  alias Scrollcards.{Content, GenerationQueue}
+  alias Scrollcards.Workers
+
+  @input_class "w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-emerald-400/50 focus:outline-none"
+  @file_class "w-full text-xs text-zinc-400 file:mr-3 file:rounded-lg file:border-0 file:bg-white/10 file:px-3 file:py-1.5 file:text-xs file:text-zinc-200"
+
+  @impl true
+  def mount(_params, _session, socket) do
+    user = socket.assigns.current_user
+
+    if connected?(socket) do
+      Phoenix.PubSub.subscribe(Scrollcards.PubSub, "user:#{user.id}")
+    end
+
+    socket =
+      socket
+      |> allow_upload(:files,
+        accept: ~w(.pdf .txt .md .docx),
+        max_entries: 1,
+        max_file_size: 20_000_000
+      )
+      |> assign(:menu_open, false)
+      |> assign(:modal, nil)
+      |> assign(:cible, nil)
+      |> assign(:revealed, false)
+      |> assign(:fiche, nil)
+      |> assign(:due_count, 0)
+      |> assign(:pending_count, 0)
+      |> assign(:total_fiches, 0)
+      |> assign(:settings, nil)
+      |> assign(:form_more, more_form())
+      |> assign(:show_contenu_figure, nil)
+      |> assign(:contenu_tabs, %{})
+      |> assign(:contenu_fig_pending, MapSet.new())
+      |> assign(:selected, nil)
+      |> assign(:contenus, [])
+      |> assign(:pastilles, [])
+      |> assign(:matiere_creer, nil)
+      |> assign(:matiere_apprendre, nil)
+      |> assign(:input_class, @input_class)
+      |> assign(:file_class, @file_class)
+      |> assign_forms()
+      |> load_pastilles()
+      |> auto_select()
+
+    {:ok, socket}
+  end
+
+  ## Events
+
+  @impl true
+  def handle_event("menu", _params, socket) do
+    {:noreply, assign(socket, :menu_open, not socket.assigns.menu_open)}
+  end
+
+  def handle_event("open_modal", %{"kind" => kind}, socket)
+      when kind in ~w(creer apprendre flux) do
+    {:noreply,
+     socket
+     |> assign(:modal, String.to_existing_atom(kind))
+     |> assign(:menu_open, false)
+     |> assign_forms()}
+  end
+
+  def handle_event("close_modal", _params, socket) do
+    {:noreply, assign(socket, modal: nil, cible: nil)}
+  end
+
+  def handle_event("select", %{"id" => id}, socket) do
+    {:noreply, select_pastille(socket, String.to_integer(id))}
+  end
+
+  def handle_event("validate", _params, socket) do
+    {:noreply, socket}
+  end
+
+  def handle_event("add_link", %{"kind" => kind}, socket) when kind in ~w(creer apprendre) do
+    key = matiere_key(kind)
+
+    if socket.assigns[key] == nil and socket.assigns.uploads.files.entries == [] do
+      {:noreply, assign(socket, key, :link)}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_event("remove_link", %{"kind" => kind}, socket) when kind in ~w(creer apprendre) do
+    {:noreply, assign(socket, matiere_key(kind), nil)}
+  end
+
+  def handle_event("cancel_upload", %{"ref" => ref}, socket) do
+    {:noreply, cancel_upload(socket, :files, ref)}
+  end
+
+  def handle_event("need", %{"kind" => kind, "id" => id}, socket) do
+    with %Content.Pastille{} = pastille <- socket.assigns.selected do
+      GenerationQueue.request_body(pastille, kind, String.to_integer(to_string(id)))
+    end
+
+    {:noreply, socket}
+  end
+
+  def handle_event("leave", %{"kind" => kind, "id" => id}, socket) do
+    with %Content.Pastille{} = pastille <- socket.assigns.selected do
+      GenerationQueue.cancel_body(pastille, kind, String.to_integer(to_string(id)))
+    end
+
+    {:noreply, socket}
+  end
+
+  def handle_event("archive", _params, socket) do
+    with %Content.Pastille{} = pastille <- socket.assigns.selected do
+      {:ok, _} = Content.archive_pastille(pastille)
+    end
+
+    {:noreply, socket |> assign(:selected, nil) |> load_pastilles() |> auto_select()}
+  end
+
+  def handle_event("open_settings", _params, socket) do
+    case socket.assigns.selected do
+      %Content.Pastille{} = pastille ->
+        {:noreply, assign(socket, modal: :settings, settings: build_settings(pastille))}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("open_more", _params, socket) do
+    {:noreply, socket |> assign(:modal, :more) |> assign(:form_more, more_form())}
+  end
+
+  def handle_event("contenu_tab", %{"id" => id, "tab" => tab}, socket)
+      when tab in ~w(texte dessin) do
+    id = String.to_integer(to_string(id))
+    {:noreply, assign(socket, :contenu_tabs, Map.put(socket.assigns.contenu_tabs, id, tab))}
+  end
+
+  def handle_event("generate_contenu_figure", %{"id" => id}, socket) do
+    id = String.to_integer(to_string(id))
+
+    %{"kind" => "contenu", "id" => id}
+    |> Scrollcards.Workers.Figure.new()
+    |> Oban.insert()
+
+    {:noreply,
+     socket
+     |> assign(:contenu_tabs, Map.put(socket.assigns.contenu_tabs, id, "dessin"))
+     |> assign(:contenu_fig_pending, MapSet.put(socket.assigns.contenu_fig_pending, id))}
+  end
+
+  def handle_event("submit_more", %{"more" => params}, socket) do
+    with %Content.Pastille{} = pastille <- socket.assigns.selected do
+      {:ok, _job} =
+        Content.create_generation_job(%{
+          user_id: socket.assigns.current_user.id,
+          pastille_id: pastille.id,
+          kind: "fiches",
+          prompt: params["prompt"],
+          inputs: %{"more" => true}
+        })
+        |> tap(fn {:ok, job} ->
+          GenerationQueue.enqueue_plan(job.id, socket.assigns.current_user.id)
+        end)
+    end
+
+    {:noreply, socket |> assign(:modal, nil) |> load_selected()}
+  end
+
+  def handle_event("delete_item", %{"kind" => kind, "id" => id}, socket) do
+    id = String.to_integer(to_string(id))
+
+    with %Content.Pastille{} = pastille <- socket.assigns.selected do
+      case kind do
+        "fiche" -> Content.delete_fiche(Content.get_fiche_by_pastille!(pastille.id, id))
+        "contenu" -> Content.delete_contenu(Content.get_contenu!(pastille.id, id))
+        _ -> :ok
+      end
+    end
+
+    socket = load_selected(socket)
+
+    socket =
+      if socket.assigns.modal == :settings do
+        assign(socket, :settings, build_settings(socket.assigns.selected))
+      else
+        socket
+      end
+
+    {:noreply, socket}
+  end
+
+  def handle_event("submit_flux", %{"flux" => %{"url" => url}}, socket) do
+    user = socket.assigns.current_user
+    url = String.trim(url)
+
+    case Content.create_pastille(user, %{
+           kind: "flux",
+           status: "en_cours",
+           name: "Flux en cours…",
+           url: url
+         }) do
+      {:ok, pastille} ->
+        %{pastille_id: pastille.id} |> Workers.FetchFlux.new() |> Oban.insert()
+
+        {:noreply,
+         socket
+         |> assign(modal: nil, menu_open: false)
+         |> load_pastilles()
+         |> select_pastille(pastille.id)}
+
+      {:error, _changeset} ->
+        {:noreply, put_flash(socket, :error, "URL de flux invalide.")}
+    end
+  end
+
+  def handle_event("submit_creer", %{"creer" => params}, socket) do
+    user = socket.assigns.current_user
+    files = store_files(socket)
+    links = links_from(params, files)
+
+    attrs = %{kind: "contenu", status: "en_cours", name: String.trim(params["name"])}
+
+    case Content.create_pastille(user, attrs) do
+      {:ok, pastille} ->
+        {:ok, _job} =
+          Content.create_generation_job(%{
+            user_id: user.id,
+            pastille_id: pastille.id,
+            kind: "contenu",
+            prompt: params["prompt"],
+            inputs: %{"links" => links, "files" => files}
+          })
+          |> tap(fn {:ok, job} -> GenerationQueue.enqueue_plan(job.id, user.id) end)
+
+        {:noreply,
+         socket
+         |> assign(modal: nil, matiere_creer: nil)
+         |> load_pastilles()
+         |> select_pastille(pastille.id)}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "Nom obligatoire.")}
+    end
+  end
+
+  def handle_event("submit_apprendre", %{"apprendre" => params}, socket) do
+    user = socket.assigns.current_user
+    files = store_files(socket)
+    links = links_from(params, files)
+
+    attrs = %{kind: "fiches", status: "en_cours", name: String.trim(params["name"])}
+
+    case Content.create_pastille(user, attrs) do
+      {:ok, pastille} ->
+        {:ok, _job} =
+          Content.create_generation_job(%{
+            user_id: user.id,
+            pastille_id: pastille.id,
+            kind: "fiches",
+            prompt: params["prompt"],
+            inputs: %{"links" => links, "files" => files}
+          })
+          |> tap(fn {:ok, job} -> GenerationQueue.enqueue_plan(job.id, user.id) end)
+
+        {:noreply,
+         socket
+         |> assign(modal: nil, matiere_apprendre: nil)
+         |> load_pastilles()
+         |> select_pastille(pastille.id)}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "Nom obligatoire.")}
+    end
+  end
+
+  def handle_event("apprendre_ca", %{"id" => id}, socket) do
+    contenu = Content.get_contenu!(socket.assigns.selected.id, String.to_integer(id))
+
+    {:noreply,
+     socket
+     |> assign(:modal, :ca)
+     |> assign(:cible, contenu)
+     |> assign_forms()}
+  end
+
+  def handle_event("submit_ca", %{"ca" => params}, socket) do
+    user = socket.assigns.current_user
+    contenu = socket.assigns.cible
+
+    attrs = %{kind: "fiches", status: "en_cours", name: String.trim(params["name"])}
+
+    case Content.create_pastille(user, attrs) do
+      {:ok, pastille} ->
+        {:ok, _job} =
+          Content.create_generation_job(%{
+            user_id: user.id,
+            pastille_id: pastille.id,
+            kind: "fiches",
+            prompt: params["prompt"],
+            inputs: %{"contenu_id" => contenu.id}
+          })
+          |> tap(fn {:ok, job} -> GenerationQueue.enqueue_plan(job.id, user.id) end)
+
+        {:noreply,
+         socket
+         |> assign(modal: nil, cible: nil)
+         |> load_pastilles()
+         |> select_pastille(pastille.id)}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "Nom obligatoire.")}
+    end
+  end
+
+  def handle_event("reveal", _params, socket) do
+    {:noreply, assign(socket, :revealed, true)}
+  end
+
+  def handle_event("rate", %{"rating" => rating}, socket) do
+    with %Content.Fiche{} = fiche <- socket.assigns.fiche,
+         true <- socket.assigns.revealed,
+         {:ok, atom} <- rating_atom(rating) do
+      {:ok, _} = Content.rate_fiche(fiche, atom)
+      {:noreply, socket |> load_selected() |> assign(:revealed, false)}
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
+  ## PubSub
+
+  @impl true
+  def handle_info({:pastille_updated, _pastille_id}, socket) do
+    {:noreply, socket |> load_pastilles() |> load_selected()}
+  end
+
+  ## Helpers
+
+  defp assign_forms(socket) do
+    socket
+    |> assign(:form_creer, to_form(%{"name" => "", "prompt" => "", "links" => ""}, as: :creer))
+    |> assign(
+      :form_apprendre,
+      to_form(%{"name" => "", "prompt" => "", "links" => ""}, as: :apprendre)
+    )
+    |> assign(:form_flux, to_form(%{"url" => ""}, as: :flux))
+    |> assign(:form_ca, to_form(%{"name" => "", "prompt" => ""}, as: :ca))
+  end
+
+  defp load_pastilles(socket) do
+    assign(socket, :pastilles, Content.list_pastilles(socket.assigns.current_user.id))
+  end
+
+  defp auto_select(socket) do
+    case socket.assigns.pastilles do
+      [p | _] -> select_pastille(socket, p.id)
+      [] -> socket
+    end
+  end
+
+  defp select_pastille(socket, id) do
+    socket
+    |> assign(:selected, %{id: id})
+    |> load_selected()
+  end
+
+  defp load_selected(socket) do
+    user_id = socket.assigns.current_user.id
+
+    case socket.assigns.selected do
+      nil ->
+        socket
+
+      %{id: id} ->
+        pastille = Content.get_pastille!(user_id, id)
+
+        socket
+        |> assign(:selected, pastille)
+        |> assign(
+          :contenus,
+          if(pastille.kind != "fiches", do: Content.list_contenus(id), else: [])
+        )
+        |> assign(:due_count, if(pastille.kind == "fiches", do: Content.due_count(id), else: 0))
+        |> assign(
+          :pending_count,
+          if(pastille.kind == "fiches", do: Content.pending_fiches_count(id), else: 0)
+        )
+        |> assign(
+          :next_pending,
+          if(pastille.kind == "fiches", do: Content.next_pending_fiche(id), else: nil)
+        )
+        |> assign(
+          :total_fiches,
+          if(pastille.kind == "fiches", do: Content.fiches_count(id), else: 0)
+        )
+        |> then(fn socket ->
+          fiche =
+            if pastille.kind == "fiches",
+              do: Content.due_fiches(id, 1) |> List.first(),
+              else: nil
+
+          assign(socket, :fiche, fiche)
+        end)
+    end
+  end
+
+  defp contenu_tab(tabs, id), do: Map.get(tabs, id, "texte")
+
+  defp contenu_figure_url(%Content.Contenu{figure_media: %Content.Media{} = media}),
+    do: Content.media_url(media)
+
+  defp contenu_figure_url(_), do: nil
+
+  defp store_files(socket) do
+    dir = Path.join([:code.priv_dir(:scrollcards), "static", "uploads"])
+    File.mkdir_p!(dir)
+
+    consume_uploaded_entries(socket, :files, fn %{path: path}, entry ->
+      name = "#{entry.uuid}-#{Path.basename(entry.client_name)}"
+      File.cp!(path, Path.join(dir, name))
+      {:ok, "/uploads/#{name}"}
+    end)
+  end
+
+  defp matiere_key("creer"), do: :matiere_creer
+  defp matiere_key("apprendre"), do: :matiere_apprendre
+
+  defp more_form, do: to_form(%{"prompt" => ""}, as: :more)
+
+  defp build_settings(%Content.Pastille{} = pastille) do
+    job = Content.latest_job(pastille.id)
+    inputs = (job && job.inputs) || %{}
+
+    items =
+      case pastille.kind do
+        "fiches" ->
+          Content.list_fiches(pastille.id)
+          |> Enum.map(
+            &%{
+              id: &1.id,
+              kind: "fiche",
+              title: &1.question,
+              status: &1.status,
+              source_url: &1.source_url
+            }
+          )
+
+        _ ->
+          Content.list_contenus(pastille.id)
+          |> Enum.map(
+            &%{
+              id: &1.id,
+              kind: "contenu",
+              title: &1.title,
+              status: &1.status,
+              source_url: &1.source_url
+            }
+          )
+      end
+
+    %{
+      name: pastille.name,
+      kind: pastille.kind,
+      status: pastille.status,
+      source: settings_source(pastille, inputs),
+      prompt: (job && job.prompt) || "",
+      sources: inputs["sources"] || [],
+      items: items
+    }
+  end
+
+  defp settings_source(%{kind: "flux", url: url}, _inputs) when is_binary(url) and url != "",
+    do: url
+
+  defp settings_source(_pastille, inputs) do
+    cond do
+      is_list(inputs["links"]) and inputs["links"] != [] -> List.first(inputs["links"])
+      is_list(inputs["files"]) and inputs["files"] != [] -> List.first(inputs["files"])
+      inputs["contenu_id"] -> "article ##{inputs["contenu_id"]}"
+      true -> "—"
+    end
+  end
+
+  # Un seul élément de matière : un fichier local OU un lien externe.
+  defp links_from(params, files) do
+    link = String.trim(to_string(params["link"] || ""))
+
+    cond do
+      files != [] -> []
+      link != "" -> [link]
+      true -> []
+    end
+  end
+
+  defp rating_atom("again"), do: {:ok, :again}
+  defp rating_atom("hard"), do: {:ok, :hard}
+  defp rating_atom("good"), do: {:ok, :good}
+  defp rating_atom("easy"), do: {:ok, :easy}
+  defp rating_atom(_), do: :error
+
+  defp initial(name), do: name |> to_string() |> String.first() |> to_string() |> String.upcase()
+
+  ## Composant matière : UN seul élément (fichier local ou lien externe), avec un x
+
+  attr :kind, :string, required: true
+  attr :matiere, :any, required: true
+  attr :file_class, :string, required: true
+  attr :upload, :any, required: true
+
+  defp matiere(assigns) do
+    ~H"""
+    <div class="mb-4">
+      <span class="mb-1.5 block text-xs text-zinc-500">
+        Matière (un seul : fichier local ou lien)
+      </span>
+
+      <div class="flex gap-2">
+        <label
+          id={"pick-file-#{@kind}"}
+          class={[
+            "flex-1 cursor-pointer rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-center text-xs text-zinc-200 transition hover:bg-white/[0.08]",
+            (@matiere == :link or @upload.entries != []) && "hidden"
+          ]}
+        >
+          Fichier local <.live_file_input upload={@upload} class="hidden" />
+        </label>
+        <button
+          type="button"
+          id={"add-link-#{@kind}"}
+          phx-click="add_link"
+          phx-value-kind={@kind}
+          class={[
+            "flex-1 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-zinc-200 transition hover:bg-white/[0.08]",
+            (@matiere == :link or @upload.entries != []) && "hidden"
+          ]}
+        >
+          Lien externe
+        </button>
+      </div>
+
+      <div
+        :for={e <- @upload.entries}
+        class="mt-2 flex items-center justify-between gap-2 rounded-xl bg-white/[0.04] px-3 py-2 text-xs text-zinc-300"
+      >
+        <span class="truncate">{e.client_name}</span>
+        <button
+          type="button"
+          id={"remove-file-#{@kind}"}
+          phx-click="cancel_upload"
+          phx-value-ref={e.ref}
+          class="shrink-0 rounded-lg p-1 text-zinc-500 transition hover:bg-white/10 hover:text-rose-300"
+          aria-label="Supprimer"
+        >
+          <.icon name="hero-x-mark" class="size-4" />
+        </button>
+      </div>
+
+      <p
+        :if={@matiere == nil and @upload.entries == []}
+        class="mt-1.5 text-[11px] leading-snug text-zinc-600"
+      >
+        Aucune matière : une recherche web sera faite automatiquement si le prompt est rempli.
+      </p>
+
+      <div :if={@matiere == :link} class="mt-2 flex items-center gap-2">
+        <input
+          type="url"
+          name="link"
+          placeholder="https://…"
+          class="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-emerald-400/50 focus:outline-none"
+        />
+        <button
+          type="button"
+          id={"remove-link-#{@kind}"}
+          phx-click="remove_link"
+          phx-value-kind={@kind}
+          class="shrink-0 rounded-lg p-1.5 text-zinc-500 transition hover:bg-white/10 hover:text-rose-300"
+          aria-label="Supprimer"
+        >
+          <.icon name="hero-x-mark" class="size-4" />
+        </button>
+      </div>
+    </div>
+    """
+  end
+
+  ## Render
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_user}>
+      <%!-- Barre des pastilles --%>
+      <div id="pastille-bar" class="flex items-end gap-4 overflow-x-auto px-1 pt-1 pb-4">
+        <button
+          id="plus-btn"
+          phx-click="menu"
+          class="flex size-14 shrink-0 items-center justify-center rounded-full border border-dashed border-white/25 text-xl text-zinc-400 transition hover:border-emerald-400/60 hover:text-emerald-300"
+          aria-label="Ajouter"
+        >
+          <.icon name="hero-plus" class="size-6" />
+        </button>
+
+        <button
+          :for={p <- @pastilles}
+          id={"pastille-#{p.id}"}
+          phx-click="select"
+          phx-value-id={p.id}
+          class="flex shrink-0 flex-col items-center gap-1.5"
+          title={p.name}
+        >
+          <span class={[
+            "flex size-14 items-center justify-center rounded-full text-base font-semibold transition",
+            if(@selected && @selected.id == p.id,
+              do: "bg-emerald-400 text-zinc-950 ring-4 ring-emerald-400/20",
+              else: "border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10"
+            )
+          ]}>
+            {initial(p.name)}
+          </span>
+          <span class={[
+            "w-16 truncate text-center text-[11px]",
+            if(@selected && @selected.id == p.id, do: "text-zinc-200", else: "text-zinc-500")
+          ]}>
+            {p.name}
+          </span>
+        </button>
+      </div>
+
+      <%!-- Menu du + (bottom sheet) --%>
+      <%= if @menu_open do %>
+        <div
+          id="menu"
+          class="fixed inset-0 z-40 flex items-end justify-center bg-black/60 backdrop-blur-sm"
+        >
+          <div
+            class="w-full max-w-md rounded-t-3xl border-t border-white/10 bg-zinc-900 p-3 pb-8 shadow-2xl"
+            phx-click-away="menu"
+          >
+            <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-white/15"></div>
+
+            <button
+              id="menu-apprendre"
+              phx-click="open_modal"
+              phx-value-kind="apprendre"
+              class="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left transition hover:bg-white/5"
+            >
+              <span class="flex size-10 items-center justify-center rounded-xl bg-emerald-400/15 text-emerald-300">
+                <.icon name="hero-academic-cap" class="size-5" />
+              </span>
+              <span>
+                <span class="block text-sm font-medium text-zinc-100">Je veux apprendre un truc</span>
+                <span class="block text-xs text-zinc-500">PDF, liens + prompt → des fiches</span>
+              </span>
+            </button>
+
+            <button
+              id="menu-flux"
+              phx-click="open_modal"
+              phx-value-kind="flux"
+              class="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left transition hover:bg-white/5"
+            >
+              <span class="flex size-10 items-center justify-center rounded-xl bg-sky-400/15 text-sky-300">
+                <.icon name="hero-rss" class="size-5" />
+              </span>
+              <span>
+                <span class="block text-sm font-medium text-zinc-100">Suivre un flux RSS</span>
+                <span class="block text-xs text-zinc-500">un flux → une pastille d'articles</span>
+              </span>
+            </button>
+
+            <button
+              id="menu-creer"
+              phx-click="open_modal"
+              phx-value-kind="creer"
+              class="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left transition hover:bg-white/5"
+            >
+              <span class="flex size-10 items-center justify-center rounded-xl bg-violet-400/15 text-violet-300">
+                <.icon name="hero-document-text" class="size-5" />
+              </span>
+              <span>
+                <span class="block text-sm font-medium text-zinc-100">Créer un contenu</span>
+                <span class="block text-xs text-zinc-500">PDF, liens + prompt → un contenu rédigé</span>
+              </span>
+            </button>
+
+            <button
+              id="menu-fermer"
+              phx-click="menu"
+              class="mt-2 w-full rounded-2xl py-2.5 text-sm text-zinc-500 transition hover:text-zinc-300"
+            >
+              Fermer
+            </button>
+          </div>
+        </div>
+      <% end %>
+
+      <%!-- Métadonnées de la pastille sélectionnée --%>
+      <%= if @selected do %>
+        <div
+          id="pastille-meta"
+          class="mb-3 flex items-center justify-between gap-2 px-1 text-xs text-zinc-500"
+        >
+          <span id="items-count" class="truncate">
+            <%= if @selected.kind == "fiches" do %>
+              {@total_fiches} fiche(s)
+            <% else %>
+              {length(@contenus)} contenu(s)
+            <% end %>
+          </span>
+
+          <div class="flex shrink-0 items-center gap-1">
+            <button
+              :if={@selected.kind == "fiches"}
+              id="more-btn"
+              phx-click="open_more"
+              class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-emerald-300"
+            >
+              + Questions
+            </button>
+            <button
+              id="settings-btn"
+              phx-click="open_settings"
+              class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-zinc-300"
+            >
+              Réglages
+            </button>
+            <button
+              id="archive-btn"
+              phx-click="archive"
+              class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-amber-300"
+            >
+              Archiver
+            </button>
+          </div>
+        </div>
+      <% end %>
+
+      <%!-- Zone principale --%>
+      <%= cond do %>
+        <% is_nil(@selected) -> %>
+          <div
+            id="empty-state"
+            class="mt-16 flex flex-col items-center gap-2 text-center text-zinc-500"
+          >
+            <p class="text-sm">Rien pour l'instant.</p>
+            <p class="text-xs">
+              Appuie sur + pour suivre un flux, créer du contenu ou apprendre un truc.
+            </p>
+          </div>
+        <% @selected.status == "en_cours" -> %>
+          <div id="pastille-en-cours" class="mt-20 flex flex-col items-center gap-3 text-center">
+            <span class="size-2.5 animate-pulse rounded-full bg-emerald-400"></span>
+            <p class="text-sm text-zinc-300">Génération en cours…</p>
+            <p class="text-xs text-zinc-500">{@selected.name}</p>
+          </div>
+        <% @selected.status == "erreur" -> %>
+          <div id="pastille-erreur" class="mt-20 text-center text-sm text-rose-300">
+            Erreur pendant la récupération de cette pastille.
+          </div>
+        <% @selected.kind == "fiches" -> %>
+          <div id="fiche-zone" class="px-1">
+            <div
+              :if={@fiche}
+              id={"need-fiche-#{@fiche.id}"}
+              phx-hook="Need"
+              data-immediate="true"
+              data-id={@fiche.id}
+              data-kind="fiche"
+              class="hidden"
+            >
+            </div>
+
+            <div class="mb-3 flex items-center justify-between text-xs text-zinc-500">
+              <span class="truncate pr-2">{@selected.name}</span>
+              <span class="shrink-0">{@due_count} à réviser</span>
+            </div>
+
+            <%= if @fiche do %>
+              <div
+                id="fiche-card"
+                phx-hook="Swipe"
+                data-swipe={if @revealed, do: "enabled", else: "off"}
+                class="flex min-h-[52dvh] flex-col rounded-3xl border border-white/10 bg-gradient-to-b from-white/[0.07] to-white/[0.02] p-6"
+              >
+                <span class="text-[11px] font-medium tracking-widest text-emerald-300/80 uppercase">
+                  Question
+                </span>
+                <p id="question" class="mt-3 text-2xl leading-snug font-medium text-zinc-50">
+                  {@fiche.question}
+                </p>
+
+                <%= if @revealed do %>
+                  <div class="mt-auto pt-6">
+                    <div class="h-px w-full bg-white/10"></div>
+                    <span class="mt-4 block text-[11px] font-medium tracking-widest text-zinc-500 uppercase">
+                      Réponse
+                    </span>
+                    <p id="reponse" class="mt-2 text-[17px] leading-relaxed text-zinc-200">
+                      {@fiche.reponse}
+                    </p>
+                    <a
+                      :if={@fiche.source_url}
+                      id="fiche-source"
+                      href={@fiche.source_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="mt-3 inline-block truncate text-[11px] text-emerald-300/80 underline decoration-emerald-400/20 underline-offset-2"
+                    >
+                      Source
+                    </a>
+                  </div>
+                <% else %>
+                  <button
+                    id="reveal-btn"
+                    phx-click="reveal"
+                    class="mt-auto w-full rounded-2xl bg-white py-3.5 text-sm font-semibold text-zinc-900 transition hover:bg-zinc-200 active:scale-[0.99]"
+                  >
+                    Voir la réponse
+                  </button>
+                <% end %>
+              </div>
+
+              <%= if @revealed do %>
+                <div class="mt-4 grid grid-cols-4 gap-2">
+                  <button
+                    id="rate-again"
+                    phx-click="rate"
+                    phx-value-rating="again"
+                    class="rounded-2xl border border-rose-500/25 bg-rose-500/10 py-2.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20"
+                  >
+                    À revoir
+                  </button>
+                  <button
+                    id="rate-hard"
+                    phx-click="rate"
+                    phx-value-rating="hard"
+                    class="rounded-2xl border border-amber-500/25 bg-amber-500/10 py-2.5 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20"
+                  >
+                    Difficile
+                  </button>
+                  <button
+                    id="rate-good"
+                    phx-click="rate"
+                    phx-value-rating="good"
+                    class="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 py-2.5 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/20"
+                  >
+                    Bien
+                  </button>
+                  <button
+                    id="rate-easy"
+                    phx-click="rate"
+                    phx-value-rating="easy"
+                    class="rounded-2xl border border-sky-500/25 bg-sky-500/10 py-2.5 text-xs font-medium text-sky-300 transition hover:bg-sky-500/20"
+                  >
+                    Facile
+                  </button>
+                </div>
+                <p class="mt-3 text-center text-[11px] text-zinc-600">
+                  glisse à gauche = oublié · à droite = su
+                </p>
+              <% end %>
+            <% else %>
+              <%= if @pending_count > 0 do %>
+                <div id="fiches-en-cours" class="mt-20 flex flex-col items-center gap-3 text-center">
+                  <div
+                    :if={@next_pending}
+                    id={"need-next-#{@next_pending.id}"}
+                    phx-hook="Need"
+                    data-immediate="true"
+                    data-id={@next_pending.id}
+                    data-kind="fiche"
+                  >
+                  </div>
+                  <span class="size-2.5 animate-pulse rounded-full bg-emerald-400"></span>
+                  <p class="text-sm text-zinc-300">Génération des fiches en cours…</p>
+                </div>
+              <% else %>
+                <div id="rien-a-reviser" class="mt-20 flex flex-col items-center gap-2 text-center">
+                  <p class="text-sm text-zinc-300">Tout est révisé pour aujourd'hui.</p>
+                  <p class="text-xs text-zinc-500">Reviens plus tard.</p>
+                </div>
+              <% end %>
+            <% end %>
+          </div>
+        <% true -> %>
+          <div id="contenus" class="flex flex-col gap-4 pb-8">
+            <div :if={@contenus == []} class="mt-16 text-center text-sm text-zinc-500">
+              Aucun contenu pour l'instant.
+            </div>
+
+            <article
+              :for={c <- @contenus}
+              id={"contenu-#{c.id}"}
+              phx-hook="Need"
+              data-id={c.id}
+              data-kind="contenu"
+              class="rounded-3xl border border-white/10 bg-white/[0.03] p-5"
+            >
+              <h2 class="text-base leading-snug font-semibold text-zinc-100">{c.title}</h2>
+
+              <%= if c.status == "prete" do %>
+                <div id={"contenu-tabs-#{c.id}"} class="mt-3 flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    id={"contenu-tab-texte-#{c.id}"}
+                    phx-click="contenu_tab"
+                    phx-value-id={c.id}
+                    phx-value-tab="texte"
+                    class={[
+                      "rounded-full px-3 py-1 text-[11px] font-medium transition",
+                      contenu_tab(@contenu_tabs, c.id) == "texte" && "bg-white text-zinc-900",
+                      contenu_tab(@contenu_tabs, c.id) != "texte" &&
+                        "border border-white/10 text-zinc-400 hover:text-zinc-200"
+                    ]}
+                  >
+                    Texte
+                  </button>
+                  <button
+                    type="button"
+                    id={"contenu-tab-dessin-#{c.id}"}
+                    phx-click="contenu_tab"
+                    phx-value-id={c.id}
+                    phx-value-tab="dessin"
+                    class={[
+                      "rounded-full px-3 py-1 text-[11px] font-medium transition",
+                      contenu_tab(@contenu_tabs, c.id) == "dessin" && "bg-white text-zinc-900",
+                      contenu_tab(@contenu_tabs, c.id) != "dessin" &&
+                        "border border-white/10 text-zinc-400 hover:text-zinc-200"
+                    ]}
+                  >
+                    Dessin
+                  </button>
+                </div>
+              <% end %>
+
+              <%= if contenu_tab(@contenu_tabs, c.id) == "dessin" and c.status == "prete" do %>
+                <div
+                  id={"contenu-figure-box-#{c.id}"}
+                  class="mt-3 h-[58vh] min-h-[320px] max-h-[600px] overflow-hidden rounded-xl bg-zinc-950/40"
+                >
+                  <%= cond do %>
+                    <% contenu_figure_url(c) -> %>
+                      <img
+                        id={"contenu-figure-img-#{c.id}"}
+                        src={contenu_figure_url(c)}
+                        alt="Schéma explicatif"
+                        class="block h-full w-full object-contain"
+                      />
+                    <% MapSet.member?(@contenu_fig_pending, c.id) -> %>
+                      <p
+                        id={"contenu-figure-pending-#{c.id}"}
+                        class="flex h-full items-center justify-center text-xs text-zinc-500"
+                      >
+                        Dessin en cours…
+                      </p>
+                    <% true -> %>
+                      <button
+                        type="button"
+                        id={"contenu-figure-generate-#{c.id}"}
+                        phx-click="generate_contenu_figure"
+                        phx-value-id={c.id}
+                        class="flex h-full w-full items-center justify-center gap-2 text-sm font-medium text-zinc-300 transition hover:bg-white/[0.03] hover:text-emerald-300"
+                      >
+                        Générer le dessin
+                      </button>
+                  <% end %>
+                </div>
+              <% else %>
+                <div class="mt-3 h-[58vh] min-h-[320px] max-h-[600px] overflow-y-auto pr-1">
+                  <%= if c.status == "en_cours" do %>
+                    <div class="space-y-2" aria-hidden="true">
+                      <div class="h-3 w-full animate-pulse rounded bg-white/5"></div>
+                      <div class="h-3 w-11/12 animate-pulse rounded bg-white/5"></div>
+                      <div class="h-3 w-9/12 animate-pulse rounded bg-white/5"></div>
+                    </div>
+                  <% else %>
+                    <p class="text-[15px] leading-relaxed whitespace-pre-line text-zinc-400">
+                      {c.body}
+                    </p>
+                  <% end %>
+                </div>
+              <% end %>
+
+              <div class="mt-4 flex items-center justify-between">
+                <a
+                  :if={c.source_url}
+                  href={c.source_url}
+                  target="_blank"
+                  rel="noopener"
+                  class="text-xs text-zinc-500 underline underline-offset-2 transition hover:text-zinc-300"
+                >
+                  source ↗
+                </a>
+                <button
+                  :if={c.status == "prete"}
+                  id={"apprendre-ca-#{c.id}"}
+                  phx-click="apprendre_ca"
+                  phx-value-id={c.id}
+                  class="ml-auto rounded-full bg-white/5 px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
+                >
+                  Apprendre ça
+                </button>
+              </div>
+            </article>
+          </div>
+      <% end %>
+
+      <%!-- Modal : créer un contenu --%>
+      <%= if @modal == :creer do %>
+        <div
+          id="modal-creer"
+          class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 backdrop-blur-sm sm:items-center"
+        >
+          <div class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl">
+            <div class="mb-4 flex items-center justify-between">
+              <h2 class="text-base font-semibold text-zinc-100">Créer un contenu</h2>
+              <button
+                id="creer-x"
+                phx-click="close_modal"
+                class="rounded-full p-1.5 text-zinc-500 transition hover:bg-white/10 hover:text-zinc-200"
+              >
+                <.icon name="hero-x-mark" class="size-5" />
+              </button>
+            </div>
+
+            <.form for={@form_creer} id="creer-form" phx-change="validate" phx-submit="submit_creer">
+              <.input
+                field={@form_creer[:name]}
+                type="text"
+                label="Nom de la pastille"
+                required
+                class={@input_class}
+              />
+              <.input
+                field={@form_creer[:prompt]}
+                type="textarea"
+                label="Prompt (règles du contenu)"
+                class={@input_class}
+              />
+              <.matiere
+                kind="creer"
+                matiere={@matiere_creer}
+                file_class={@file_class}
+                upload={@uploads.files}
+              />
+              <div class="flex justify-end gap-2">
+                <button
+                  type="button"
+                  id="creer-cancel"
+                  phx-click="close_modal"
+                  class="rounded-xl px-4 py-2 text-sm text-zinc-400 transition hover:text-zinc-200"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  id="creer-submit"
+                  class="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300"
+                >
+                  Envoyer
+                </button>
+              </div>
+            </.form>
+          </div>
+        </div>
+      <% end %>
+
+      <%!-- Modal : apprendre un truc --%>
+      <%= if @modal == :apprendre do %>
+        <div
+          id="modal-apprendre"
+          class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 backdrop-blur-sm sm:items-center"
+        >
+          <div class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl">
+            <div class="mb-4 flex items-center justify-between">
+              <h2 class="text-base font-semibold text-zinc-100">Je veux apprendre un truc</h2>
+              <button
+                id="apprendre-x"
+                phx-click="close_modal"
+                class="rounded-full p-1.5 text-zinc-500 transition hover:bg-white/10 hover:text-zinc-200"
+              >
+                <.icon name="hero-x-mark" class="size-5" />
+              </button>
+            </div>
+
+            <.form
+              for={@form_apprendre}
+              id="apprendre-form"
+              phx-change="validate"
+              phx-submit="submit_apprendre"
+            >
+              <.input
+                field={@form_apprendre[:name]}
+                type="text"
+                label="Nom de la pastille"
+                required
+                class={@input_class}
+              />
+              <.input
+                field={@form_apprendre[:prompt]}
+                type="textarea"
+                label="Prompt"
+                class={@input_class}
+              />
+              <.matiere
+                kind="apprendre"
+                matiere={@matiere_apprendre}
+                file_class={@file_class}
+                upload={@uploads.files}
+              />
+              <div class="flex justify-end gap-2">
+                <button
+                  type="button"
+                  id="apprendre-cancel"
+                  phx-click="close_modal"
+                  class="rounded-xl px-4 py-2 text-sm text-zinc-400 transition hover:text-zinc-200"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  id="apprendre-submit"
+                  class="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300"
+                >
+                  Envoyer
+                </button>
+              </div>
+            </.form>
+          </div>
+        </div>
+      <% end %>
+
+      <%!-- Modal : suivre un flux RSS --%>
+      <%= if @modal == :flux do %>
+        <div
+          id="modal-flux"
+          class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 backdrop-blur-sm sm:items-center"
+        >
+          <div class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl">
+            <div class="mb-4 flex items-center justify-between">
+              <h2 class="text-base font-semibold text-zinc-100">Suivre un flux RSS</h2>
+              <button
+                id="flux-x"
+                phx-click="close_modal"
+                class="rounded-full p-1.5 text-zinc-500 transition hover:bg-white/10 hover:text-zinc-200"
+              >
+                <.icon name="hero-x-mark" class="size-5" />
+              </button>
+            </div>
+
+            <.form for={@form_flux} id="flux-form" phx-submit="submit_flux">
+              <.input
+                field={@form_flux[:url]}
+                type="url"
+                label="URL du flux"
+                required
+                class={@input_class}
+              />
+              <div class="flex justify-end gap-2">
+                <button
+                  type="button"
+                  id="flux-cancel"
+                  phx-click="close_modal"
+                  class="rounded-xl px-4 py-2 text-sm text-zinc-400 transition hover:text-zinc-200"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  id="flux-submit"
+                  class="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300"
+                >
+                  Envoyer
+                </button>
+              </div>
+            </.form>
+          </div>
+        </div>
+      <% end %>
+
+      <%!-- Modal : apprendre ça --%>
+      <%= if @modal == :ca do %>
+        <div
+          id="modal-ca"
+          class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 backdrop-blur-sm sm:items-center"
+        >
+          <div class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl">
+            <div class="mb-4 flex items-start justify-between gap-3">
+              <div>
+                <h2 class="text-base font-semibold text-zinc-100">Apprendre ça</h2>
+                <p class="mt-0.5 line-clamp-1 text-xs text-zinc-500">{@cible && @cible.title}</p>
+              </div>
+              <button
+                id="ca-x"
+                phx-click="close_modal"
+                class="rounded-full p-1.5 text-zinc-500 transition hover:bg-white/10 hover:text-zinc-200"
+              >
+                <.icon name="hero-x-mark" class="size-5" />
+              </button>
+            </div>
+
+            <.form for={@form_ca} id="ca-form" phx-submit="submit_ca">
+              <.input
+                field={@form_ca[:name]}
+                type="text"
+                label="Nom de la nouvelle pastille"
+                required
+                class={@input_class}
+              />
+              <.input
+                field={@form_ca[:prompt]}
+                type="textarea"
+                label="Prompt (optionnel : sinon on part du titre de l'article)"
+                class={@input_class}
+              />
+              <div class="flex justify-end gap-2">
+                <button
+                  type="button"
+                  id="ca-cancel"
+                  phx-click="close_modal"
+                  class="rounded-xl px-4 py-2 text-sm text-zinc-400 transition hover:text-zinc-200"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  id="ca-submit"
+                  class="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300"
+                >
+                  Envoyer
+                </button>
+              </div>
+            </.form>
+          </div>
+        </div>
+      <% end %>
+
+      <%!-- Modal : réglages de la pastille --%>
+      <%= if @modal == :settings and @settings do %>
+        <div
+          id="modal-settings"
+          class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 backdrop-blur-sm sm:items-center"
+        >
+          <div class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl">
+            <div class="mb-4 flex items-center justify-between">
+              <h2 class="text-base font-semibold text-zinc-100">Réglages</h2>
+              <button
+                id="settings-x"
+                phx-click="close_modal"
+                class="rounded-full p-1.5 text-zinc-500 transition hover:bg-white/10 hover:text-zinc-200"
+              >
+                <.icon name="hero-x-mark" class="size-5" />
+              </button>
+            </div>
+
+            <dl class="space-y-3 text-sm">
+              <div>
+                <dt class="text-[11px] tracking-widest text-zinc-500 uppercase">Nom</dt>
+                <dd class="mt-0.5 text-zinc-200">{@settings.name}</dd>
+              </div>
+              <div>
+                <dt class="text-[11px] tracking-widest text-zinc-500 uppercase">Type</dt>
+                <dd class="mt-0.5 text-zinc-200">{@settings.kind} · {@settings.status}</dd>
+              </div>
+              <div>
+                <dt class="text-[11px] tracking-widest text-zinc-500 uppercase">Source</dt>
+                <dd class="mt-0.5 break-all text-zinc-200">{@settings.source}</dd>
+              </div>
+              <div>
+                <dt class="text-[11px] tracking-widest text-zinc-500 uppercase">Prompt</dt>
+                <dd class="mt-0.5 whitespace-pre-line text-zinc-200">
+                  {@settings.prompt}
+                </dd>
+              </div>
+              <div :if={@settings.sources != []}>
+                <dt class="text-[11px] tracking-widest text-zinc-500 uppercase">Sources web</dt>
+                <dd class="mt-0.5">
+                  <ul id="settings-sources" class="space-y-1">
+                    <li :for={s <- @settings.sources} class="truncate text-xs">
+                      <a
+                        href={s["url"]}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="text-emerald-300 underline decoration-emerald-400/30 underline-offset-2 transition hover:text-emerald-200"
+                      >
+                        {s["title"] || s["url"]}
+                      </a>
+                    </li>
+                  </ul>
+                </dd>
+              </div>
+            </dl>
+
+            <div class="mt-5 border-t border-white/10 pt-4">
+              <p class="mb-2 text-[11px] tracking-widest text-zinc-500 uppercase">
+                Titres ({length(@settings.items)})
+              </p>
+              <ul id="settings-items" class="max-h-64 space-y-1 overflow-y-auto">
+                <li
+                  :for={item <- @settings.items}
+                  id={"item-#{item.kind}-#{item.id}"}
+                  class="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm text-zinc-300 hover:bg-white/5"
+                >
+                  <span class="min-w-0 flex-1 truncate">
+                    {item.title}
+                    <a
+                      :if={item.source_url}
+                      href={item.source_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="ml-1 text-[11px] text-emerald-300/80 underline decoration-emerald-400/20 underline-offset-2"
+                    >
+                      source
+                    </a>
+                  </span>
+                  <button
+                    type="button"
+                    id={"delete-item-#{item.kind}-#{item.id}"}
+                    phx-click="delete_item"
+                    phx-value-kind={item.kind}
+                    phx-value-id={item.id}
+                    class="shrink-0 rounded-md p-1 text-zinc-500 transition hover:bg-white/10 hover:text-rose-300"
+                    aria-label="Supprimer"
+                  >
+                    <.icon name="hero-x-mark" class="size-4" />
+                  </button>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      <% end %>
+
+      <%!-- Modal : ajouter des questions à la pastille --%>
+      <%= if @modal == :more do %>
+        <div
+          id="modal-more"
+          class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 backdrop-blur-sm sm:items-center"
+        >
+          <div class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl">
+            <div class="mb-4 flex items-center justify-between">
+              <h2 class="text-base font-semibold text-zinc-100">Ajouter des questions</h2>
+              <button
+                id="more-x"
+                phx-click="close_modal"
+                class="rounded-full p-1.5 text-zinc-500 transition hover:bg-white/10 hover:text-zinc-200"
+              >
+                <.icon name="hero-x-mark" class="size-5" />
+              </button>
+            </div>
+
+            <.form for={@form_more} id="more-form" phx-submit="submit_more">
+              <.input
+                field={@form_more[:prompt]}
+                type="textarea"
+                label="Prompt (sujet des nouvelles questions ; les questions déjà présentes seront exclues)"
+                class={@input_class}
+              />
+              <div class="flex justify-end gap-2">
+                <button
+                  type="button"
+                  id="more-cancel"
+                  phx-click="close_modal"
+                  class="rounded-xl px-4 py-2 text-sm text-zinc-400 transition hover:text-zinc-200"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  id="more-submit"
+                  class="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300"
+                >
+                  Confirmer
+                </button>
+              </div>
+            </.form>
+          </div>
+        </div>
+      <% end %>
+    </Layouts.app>
+    """
+  end
+end
