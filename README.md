@@ -81,12 +81,6 @@ mix precommit                # format, compile with warnings-as-errors, test sui
 
 The test suite uses `Scrollcards.Generation.Stub` (no network calls).
 
-## Deploying (unvalidated)
-
-See `docs/SPEC.md` and `.env.example`. In short: a Postgres database, the env vars from
-`.env.example`, `MIX_ENV=prod mix assets.deploy`, `mix ecto.migrate`, then `mix phx.server`
-(or a release) behind HTTPS. A PWA needs HTTPS to be installable on a phone.
-
 ## Documentation
 
 - `docs/SPEC.md` — the product spec and every decision taken so far (D1..D41), still being written.
