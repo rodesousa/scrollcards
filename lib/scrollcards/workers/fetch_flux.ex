@@ -3,8 +3,10 @@ defmodule Scrollcards.Workers.FetchFlux do
 
   use Oban.Worker, queue: :default, max_attempts: 2
 
+  import Ecto.Query
+
   alias Scrollcards.{Content, Flux, Repo}
-  alias Scrollcards.Content.Pastille
+  alias Scrollcards.Content.{Contenu, Pastille}
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"pastille_id" => pastille_id}}) do
@@ -12,8 +14,26 @@ defmodule Scrollcards.Workers.FetchFlux do
 
     case Flux.fetch(pastille.url) do
       {:ok, %{title: feed_title, items: items}} ->
-        items
-        |> Enum.with_index()
+        existing =
+          from(c in Contenu,
+            where: c.pastille_id == ^pastille.id and not is_nil(c.source_url),
+            select: c.source_url
+          )
+          |> Repo.all()
+          |> MapSet.new()
+
+        base = Content.max_position_contenu(pastille.id)
+
+        new_items =
+          items
+          # les plus récents d'abord quand le flux donne une date, sinon l'ordre du flux
+          |> Enum.sort_by(&{&1.published_at == nil, &1.published_at}, :desc)
+          |> Enum.uniq_by(&(&1.link || &1.title))
+          |> Enum.reject(fn item -> item.link != nil and MapSet.member?(existing, item.link) end)
+          |> Enum.take(30)
+
+        new_items
+        |> Enum.with_index(base)
         |> Enum.each(fn {item, i} ->
           {:ok, _} =
             Content.create_contenu(pastille, %{

@@ -85,6 +85,17 @@ if config_env() == :prod do
     ],
     secret_key_base: secret_key_base
 
+  # HTTPS optionnel : activé si SSL_CERTFILE est fourni (certbot).
+  if cert = System.get_env("SSL_CERTFILE") do
+    config :scrollcards, ScrollcardsWeb.Endpoint,
+      https: [
+        port: String.to_integer(System.get_env("SSL_PORT") || "8443"),
+        cipher_suite: :strong,
+        certfile: cert,
+        keyfile: System.get_env("SSL_KEYFILE")
+      ]
+  end
+
   # ## SSL Support
   #
   # To get SSL working, you will need to add the `https` key

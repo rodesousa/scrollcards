@@ -6,7 +6,7 @@ defmodule Scrollcards.Workers.Body do
 
   use Oban.Worker, queue: :llm, max_attempts: 2
 
-  alias Scrollcards.{Content, Figures, Generation, Repo}
+  alias Scrollcards.{Content, Generation, Repo}
   alias Scrollcards.Content.Pastille
 
   @impl Oban.Worker
@@ -25,7 +25,6 @@ defmodule Scrollcards.Workers.Body do
       case Generation.generate("body_contenu", prompt, inputs) do
         {:ok, %{contenus: [contenu_out | _]}} ->
           {:ok, _} = Content.update_contenu(contenu, %{body: contenu_out.body, status: "prete"})
-          _ = Figures.store_contenu_svg(contenu, Map.get(contenu_out, :svg), "llm_body")
           broadcast(pastille.user_id, pastille.id)
           :ok
 

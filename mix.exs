@@ -49,6 +49,7 @@ defmodule Scrollcards.MixProject do
       {:sweet_xml, "~> 0.7"},
       {:floki, "~> 0.37"},
       {:oban, "~> 2.20"},
+      {:tzdata, "~> 1.1"},
       {:req_llm, "~> 1.33"},
       {:phoenix_html, "~> 4.1"},
       {:phoenix_live_reload, "~> 1.2", only: :dev},

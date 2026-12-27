@@ -60,6 +60,14 @@ defmodule Scrollcards.Content do
 
   ## Contenus
 
+  def max_position_contenu(pastille_id) do
+    from(c in Contenu,
+      where: c.pastille_id == ^pastille_id,
+      select: coalesce(max(c.position), -1) + 1
+    )
+    |> Repo.one()
+  end
+
   def list_contenus(pastille_id) do
     from(c in Contenu,
       where: c.pastille_id == ^pastille_id,

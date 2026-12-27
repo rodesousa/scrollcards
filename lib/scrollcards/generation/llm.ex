@@ -83,18 +83,8 @@ defmodule Scrollcards.Generation.LLM do
     Titre à traiter : #{inputs["title"]}
 
     Rédige le contenu de ce titre (120 à 200 mots), fidèle à la matière.
-
-    Si un petit schéma aide à comprendre (relations, étapes, comparaison, chiffres clés),
-    ajoute aussi une figure SVG simple et lisible sur téléphone : viewBox="0 0 800 800"
-    (format carré, la figure doit remplir tout le cadre), fond transparent (la figure
-    s'affiche sur fond sombre) → texte clair (#e5e7eb) et formes contrastées, jamais de
-    texte sombre ; tailles de police généreuses (titres 28-34, corps 18-22), 4 blocs
-    maximum, au plus 15 mots par bloc ; pas de script, pas d'image externe, pas de lien.
-    Sinon mets null.
-
     Réponds UNIQUEMENT par un tableau JSON valide, sans texte autour, sans Markdown :
-    [{"body": "...", "svg": "<svg ...>...</svg>"}]
-    (svg vaut null quand aucune figure n'aide)
+    [{"body": "..."}]
     """
   end
 

@@ -68,7 +68,17 @@ config :phoenix, :json_library, Jason
 
 config :scrollcards, Oban,
   repo: Scrollcards.Repo,
-  queues: [default: 10, llm: 2]
+  queues: [default: 10, llm: 2],
+  plugins: [
+    {Oban.Plugins.Cron,
+     crontab: [
+       # rafraîchit tous les flux RSS non archivés, une fois par jour (heure de Paris)
+       {"0 6 * * *", Scrollcards.Workers.RefreshFlux}
+     ],
+     timezone: "Europe/Paris"}
+  ]
+
+config :elixir, :time_zone_database, Tzdata.TimeZoneDatabase
 
 config :scrollcards, :generation, Scrollcards.Generation.LLM
 config :scrollcards, :generation_model, "deepseek/deepseek-v4.1-flash-1214"

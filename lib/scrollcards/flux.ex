@@ -64,11 +64,30 @@ defmodule Scrollcards.Flux do
 
   defp parse_date(""), do: nil
 
+  # ISO 8601 (Atom) ou RFC 822/1123 (RSS : "Wed, 23 Dec 2026 17:14:40 GMT").
   defp parse_date(str) do
     case DateTime.from_iso8601(str) do
-      {:ok, dt, _} -> dt
-      _ -> nil
+      {:ok, dt, _} ->
+        dt
+
+      _ ->
+        case safe_httpd_date(str) do
+          {:ok, {{y, m, d}, {hh, mm, ss}}} ->
+            {:ok, dt} = DateTime.new(Date.new!(y, m, d), Time.new!(hh, mm, ss))
+            dt
+
+          _ ->
+            nil
+        end
     end
+  end
+
+  defp safe_httpd_date(str) do
+    {:ok, :httpd_util.convert_request_date(String.to_charlist(str))}
+  rescue
+    _ -> :error
+  catch
+    _, _ -> :error
   end
 
   # Retire les balises HTML et normalise les espaces.
