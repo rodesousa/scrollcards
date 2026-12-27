@@ -2,9 +2,10 @@ import Config
 
 # Configure your database
 config :scrollcards, Scrollcards.Repo,
-  username: "rdesousa",
-  password: "",
+  username: System.get_env("DATABASE_USERNAME", "rdesousa"),
+  password: System.get_env("DATABASE_PASSWORD", ""),
   hostname: "localhost",
+  port: String.to_integer(System.get_env("DATABASE_PORT", "5432")),
   database: "scrollcards_dev",
   stacktrace: true,
   show_sensitive_data_on_connection_error: true,

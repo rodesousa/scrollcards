@@ -1,0 +1,15 @@
+volumes:
+  scrollcards_pg:
+
+services:
+  postgres:
+    env_file: ".env"
+    image: "postgres:17-alpine"
+    environment:
+      POSTGRES_USER: ${DATABASE_USERNAME}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
+      POSTGRES_DB: scrollcards_dev
+    ports:
+      - "127.0.0.1:${DATABASE_PORT}:5432"
+    volumes:
+      - scrollcards_pg:/var/lib/postgresql/data
