@@ -8,7 +8,7 @@ services:
     environment:
       POSTGRES_USER: ${DATABASE_USERNAME}
       POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
-      POSTGRES_DB: scrollcards_dev
+      POSTGRES_DB: ${DATABASE_DB:-scrollcards_dev}
     ports:
       - "127.0.0.1:${DATABASE_PORT}:5432"
     volumes:

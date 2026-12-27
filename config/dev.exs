@@ -6,7 +6,7 @@ config :scrollcards, Scrollcards.Repo,
   password: System.get_env("DATABASE_PASSWORD", ""),
   hostname: "localhost",
   port: String.to_integer(System.get_env("DATABASE_PORT", "5432")),
-  database: "scrollcards_dev",
+  database: System.get_env("DATABASE_NAME", "scrollcards_dev"),
   stacktrace: true,
   show_sensitive_data_on_connection_error: true,
   pool_size: 10

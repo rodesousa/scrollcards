@@ -1,0 +1,17 @@
+[Unit]
+Description=scrollcards webapp
+After=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/prod/scrollcards
+EnvironmentFile=/home/ubuntu/prod/scrollcards/.env
+Environment="MIX_ENV=prod"
+
+ExecStart=/bin/bash -c 'PATH=/home/ubuntu/.local/share/mise/shims:$PATH exec elixir --sname scrollcards --cookie scrollcards_c00k1e -S mix phx.server'
+
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

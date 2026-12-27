@@ -66,6 +66,7 @@ mix phx.server               # http://localhost:4000
 DATABASE_USERNAME=scrollcards
 DATABASE_PASSWORD=scrollcards
 DATABASE_PORT=5432
+DATABASE_NAME=scrollcards_dev
 TAVILY_API_KEY=...
 NOUS_API_KEY=...             # optional if ~/.hermes/auth.json is present
 ```
