@@ -1290,7 +1290,27 @@ defmodule ScrollcardsWeb.HomeLive do
                 required
                 class={@input_class}
               />
-              <div class="flex justify-end gap-2">
+
+              <div class="mt-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-xs leading-relaxed text-zinc-400">
+                <p class="font-medium text-zinc-300">Exemple : une chaîne YouTube</p>
+                <code
+                  id="flux-exemple-youtube"
+                  phx-no-curly-interpolation
+                  class="mt-1.5 block rounded-lg bg-black/40 px-2 py-1.5 font-mono text-[11px] break-all text-emerald-300"
+                >https://www.youtube.com/feeds/videos.xml?channel_id=UC...</code>
+                <p class="mt-2">
+                  Pour trouver l'ID de la chaîne : ouvre la page de la chaîne sur YouTube, clique sur
+                  <span class="text-zinc-300">« … »</span>
+                  dans la description, descends tout en bas, clique sur
+                  <span class="text-zinc-300">« Partager la chaîne »</span>
+                  et copie l'ID de la chaîne (<span class="font-mono text-zinc-300">UC…</span>).
+                </p>
+                <p class="mt-1.5 text-zinc-500">
+                  Tout flux RSS ou Atom classique fonctionne aussi.
+                </p>
+              </div>
+
+              <div class="mt-3 flex justify-end gap-2">
                 <button
                   type="button"
                   id="flux-cancel"
