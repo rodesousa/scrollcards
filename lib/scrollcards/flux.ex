@@ -42,10 +42,13 @@ defmodule Scrollcards.Flux do
     title = node |> SweetXml.xpath(~x"title/text()"s) |> clean()
 
     link =
-      case node |> SweetXml.xpath(~x"link/text()"s) do
-        "" -> node |> SweetXml.xpath(~x"link/@href"s)
-        value -> value
-      end
+      [
+        node |> SweetXml.xpath(~x"link[@rel='alternate']/@href"s),
+        node |> SweetXml.xpath(~x"link[@href][1]/@href"s),
+        node |> SweetXml.xpath(~x"link/text()"s)
+      ]
+      |> Enum.map(fn v -> to_string(v) |> String.trim() end)
+      |> Enum.find("", &(&1 != ""))
 
     body =
       [
@@ -59,7 +62,86 @@ defmodule Scrollcards.Flux do
     pub =
       node |> SweetXml.xpath(~x"pubDate/text() | published/text() | updated/text()"s) |> clean()
 
-    %{title: title, body: body, link: link, published_at: parse_date(pub)}
+    image_url = extract_image(node, link)
+
+    %{
+      title: title,
+      body: body,
+      link: link,
+      published_at: parse_date(pub),
+      image_url: image_url
+    }
+  end
+
+  # Miniature : balises média du flux d'abord, sinon première <img> du HTML, sinon
+  # miniature YouTube déduite de la vidéo (les flux YouTube n'exposent pas l'image
+  # dans un champ standard).
+  defp extract_image(node, link) do
+    from_media =
+      [
+        ~x"*[name()='media:thumbnail']/@url"s,
+        ~x"*[name()='media:group']/*[name()='media:thumbnail']/@url"s,
+        ~x"*[name()='media:content'][@medium='image']/@url"s,
+        ~x"*[name()='media:content'][starts-with(@type, 'image')]/@url"s,
+        ~x"*[name()='itunes:image']/@href"s,
+        ~x"enclosure[starts-with(@type, 'image')]/@url"s,
+        ~x"*[name()='link'][@rel='enclosure'][starts-with(@type, 'image')]/@href"s
+      ]
+      |> Enum.map(fn path -> node |> SweetXml.xpath(path) |> clean() || "" end)
+      |> Enum.find("", &(&1 != ""))
+
+    from_media =
+      if from_media == "" do
+        html =
+          [~x"description/text()"s, ~x"*[name()='content:encoded']/text()"s]
+          |> Enum.map(fn path -> node |> SweetXml.xpath(path) |> to_string() end)
+          |> Enum.find("", &(&1 != ""))
+
+        case Regex.run(~r/<img[^>]+src=["']([^"']+)["']/i, html) do
+          [_, src] -> src
+          _ -> ""
+        end
+      else
+        from_media
+      end
+
+    url =
+      cond do
+        from_media != "" -> from_media
+        true -> youtube_thumbnail(link)
+      end
+
+    normalize_image_url(url)
+  end
+
+  defp youtube_thumbnail(nil), do: nil
+
+  defp youtube_thumbnail(link) do
+    cond do
+      m =
+          Regex.run(
+            ~r/(?:youtube\.com\/watch\?(?:.*&)?v=|youtu\.be\/|youtube\.com\/shorts\/|youtube\.com\/embed\/)([\w-]{11})/,
+            link
+          ) ->
+        id = Enum.at(m, 1)
+
+        # Shorts : `oar2` = image verticale d'origine ; sinon `hqdefault` (4:3,
+        # recadrée proprement en 16:9 par object-cover).
+        suffix = if String.contains?(link, "/shorts/"), do: "oar2", else: "hqdefault"
+        "https://i.ytimg.com/vi/#{id}/#{suffix}.jpg"
+
+      true ->
+        nil
+    end
+  end
+
+  defp normalize_image_url(nil), do: nil
+  defp normalize_image_url(""), do: nil
+
+  defp normalize_image_url("//" <> rest), do: "https://" <> rest
+
+  defp normalize_image_url(url) do
+    if String.starts_with?(url, ["http://", "https://"]), do: url, else: nil
   end
 
   defp parse_date(""), do: nil

@@ -35,6 +35,7 @@ defmodule ScrollcardsWeb.HomeLive do
       |> assign(:show_contenu_figure, nil)
       |> assign(:contenu_tabs, %{})
       |> assign(:contenu_fig_pending, MapSet.new())
+      |> assign(:contenu_playing, MapSet.new())
       |> assign(:selected, nil)
       |> assign(:contenus, [])
       |> assign(:pastilles, [])
@@ -131,6 +132,11 @@ defmodule ScrollcardsWeb.HomeLive do
 
   def handle_event("open_more", _params, socket) do
     {:noreply, socket |> assign(:modal, :more) |> assign(:form_more, more_form())}
+  end
+
+  def handle_event("play_youtube", %{"id" => id}, socket) do
+    id = String.to_integer(to_string(id))
+    {:noreply, assign(socket, :contenu_playing, MapSet.put(socket.assigns.contenu_playing, id))}
   end
 
   def handle_event("contenu_tab", %{"id" => id, "tab" => tab}, socket)
@@ -365,6 +371,7 @@ defmodule ScrollcardsWeb.HomeLive do
   defp select_pastille(socket, id) do
     socket
     |> assign(:selected, %{id: id})
+    |> assign(:contenu_playing, MapSet.new())
     |> load_selected()
   end
 
@@ -409,6 +416,56 @@ defmodule ScrollcardsWeb.HomeLive do
   end
 
   defp contenu_tab(tabs, id), do: Map.get(tabs, id, "texte")
+
+  @youtube_hosts ~w(youtube.com www.youtube.com m.youtube.com music.youtube.com youtu.be www.youtu.be)
+
+  # Vrai si la source du contenu pointe vers une vidéo YouTube.
+  defp contenu_youtube?(%Content.Contenu{source_url: url}) when is_binary(url) do
+    case URI.parse(url).host do
+      nil -> false
+      host -> host in @youtube_hosts or String.ends_with?(host, ".youtube.com")
+    end
+  end
+
+  defp contenu_youtube?(_), do: false
+
+  defp contenu_youtube_shorts?(%Content.Contenu{source_url: url}) when is_binary(url),
+    do: String.contains?(url, "/shorts/")
+
+  defp contenu_youtube_shorts?(_), do: false
+
+  defp youtube_video_id(url) when is_binary(url) do
+    case Regex.run(
+           ~r/(?:youtube\.com\/watch\?(?:.*&)?v=|youtu\.be\/|youtube\.com\/shorts\/|youtube\.com\/embed\/)([\w-]{11})/,
+           url
+         ) do
+      [_, id] -> id
+      _ -> nil
+    end
+  end
+
+  defp youtube_video_id(_), do: nil
+
+  # Pour les Shorts, la miniature 16:9 (`hqdefault`) est pillarboxée avec des
+  # bandes floues ; `oar2` donne l'image verticale d'origine, sans bandes.
+  defp contenu_image_url(%Content.Contenu{image_url: image_url, source_url: url} = c) do
+    cond do
+      contenu_youtube_shorts?(c) ->
+        case youtube_video_id(url) do
+          nil -> image_url
+          id -> "https://i.ytimg.com/vi/#{id}/oar2.jpg"
+        end
+
+      is_nil(image_url) and contenu_youtube?(c) ->
+        case youtube_video_id(url) do
+          nil -> nil
+          id -> "https://i.ytimg.com/vi/#{id}/hqdefault.jpg"
+        end
+
+      true ->
+        image_url
+    end
+  end
 
   defp contenu_figure_url(%Content.Contenu{figure_media: %Content.Media{} = media}),
     do: Content.media_url(media)
@@ -595,14 +652,17 @@ defmodule ScrollcardsWeb.HomeLive do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_user}>
       <%!-- Barre des pastilles --%>
-      <div id="pastille-bar" class="flex items-end gap-4 overflow-x-auto px-1 pt-1 pb-4">
+      <div id="pastille-bar" class="flex items-start gap-4 overflow-x-auto px-1 pt-1 pb-4">
         <button
           id="plus-btn"
           phx-click="menu"
-          class="flex size-14 shrink-0 items-center justify-center rounded-full border border-dashed border-white/25 text-xl text-zinc-400 transition hover:border-emerald-400/60 hover:text-emerald-300"
+          class="flex shrink-0 flex-col items-center gap-1.5"
           aria-label="Ajouter"
         >
-          <.icon name="hero-plus" class="size-6" />
+          <span class="flex size-14 items-center justify-center rounded-full border border-dashed border-white/25 text-xl text-zinc-400 transition hover:border-emerald-400/60 hover:text-emerald-300">
+            <.icon name="hero-plus" class="size-6" />
+          </span>
+          <span class="w-16 text-center text-[11px] text-transparent" aria-hidden="true">Ajouter</span>
         </button>
 
         <button
@@ -703,7 +763,7 @@ defmodule ScrollcardsWeb.HomeLive do
       <%= if @selected do %>
         <div
           id="pastille-meta"
-          class="mb-3 flex items-center justify-between gap-2 px-1 text-xs text-zinc-500"
+          class="mx-auto mb-3 flex w-full max-w-[68rem] items-center justify-between gap-2 px-1 text-xs text-zinc-500"
         >
           <span id="items-count" class="truncate">
             <%= if @selected.kind == "fiches" do %>
@@ -763,7 +823,7 @@ defmodule ScrollcardsWeb.HomeLive do
             Erreur pendant la récupération de cette pastille.
           </div>
         <% @selected.kind == "fiches" -> %>
-          <div id="fiche-zone" class="px-1">
+          <div id="fiche-zone" class="mx-auto w-full max-w-[68rem] px-1">
             <div
               :if={@fiche}
               id={"need-fiche-#{@fiche.id}"}
@@ -888,7 +948,7 @@ defmodule ScrollcardsWeb.HomeLive do
             <% end %>
           </div>
         <% true -> %>
-          <div id="contenus" class="flex flex-col gap-4 pb-8">
+          <div id="contenus" class="mx-auto flex w-full max-w-[68rem] flex-col gap-4 pb-8">
             <div :if={@contenus == []} class="mt-16 text-center text-sm text-zinc-500">
               Aucun contenu pour l'instant.
             </div>
@@ -899,90 +959,159 @@ defmodule ScrollcardsWeb.HomeLive do
               phx-hook="Need"
               data-id={c.id}
               data-kind="contenu"
-              class="rounded-3xl border border-white/10 bg-white/[0.03] p-5"
+              class="rounded-3xl border border-white/10 bg-white/[0.03] p-5 lg:p-6"
             >
-              <h2 class="text-base leading-snug font-semibold text-zinc-100">{c.title}</h2>
+              <h2 class="text-base leading-snug font-semibold text-zinc-100 lg:text-lg">
+                {c.title}
+              </h2>
 
-              <%= if c.status == "prete" do %>
-                <div id={"contenu-tabs-#{c.id}"} class="mt-3 flex items-center justify-center gap-2">
-                  <button
-                    type="button"
-                    id={"contenu-tab-texte-#{c.id}"}
-                    phx-click="contenu_tab"
-                    phx-value-id={c.id}
-                    phx-value-tab="texte"
-                    class={[
-                      "rounded-full px-3 py-1 text-[11px] font-medium transition",
-                      contenu_tab(@contenu_tabs, c.id) == "texte" && "bg-white text-zinc-900",
-                      contenu_tab(@contenu_tabs, c.id) != "texte" &&
-                        "border border-white/10 text-zinc-400 hover:text-zinc-200"
-                    ]}
-                  >
-                    Texte
-                  </button>
-                  <button
-                    type="button"
-                    id={"contenu-tab-dessin-#{c.id}"}
-                    phx-click="contenu_tab"
-                    phx-value-id={c.id}
-                    phx-value-tab="dessin"
-                    class={[
-                      "rounded-full px-3 py-1 text-[11px] font-medium transition",
-                      contenu_tab(@contenu_tabs, c.id) == "dessin" && "bg-white text-zinc-900",
-                      contenu_tab(@contenu_tabs, c.id) != "dessin" &&
-                        "border border-white/10 text-zinc-400 hover:text-zinc-200"
-                    ]}
-                  >
-                    Dessin
-                  </button>
-                </div>
-              <% end %>
-
-              <%= if contenu_tab(@contenu_tabs, c.id) == "dessin" and c.status == "prete" do %>
+              <%= if contenu_youtube?(c) do %>
                 <div
-                  id={"contenu-figure-box-#{c.id}"}
-                  class="mt-3 h-[58vh] min-h-[320px] max-h-[600px] overflow-hidden rounded-xl bg-zinc-950/40"
+                  id={"contenu-youtube-#{c.id}"}
+                  class="mt-3 aspect-video max-h-[500px] w-full overflow-hidden rounded-2xl border border-white/10 bg-black"
                 >
-                  <%= cond do %>
-                    <% contenu_figure_url(c) -> %>
+                  <%= if MapSet.member?(@contenu_playing, c.id) do %>
+                    <iframe
+                      id={"contenu-youtube-player-#{c.id}"}
+                      src={"https://www.youtube-nocookie.com/embed/#{youtube_video_id(c.source_url)}?autoplay=1&rel=0"}
+                      title={c.title}
+                      class="h-full w-full"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                      referrerpolicy="strict-origin-when-cross-origin"
+                      allowfullscreen
+                    ></iframe>
+                  <% else %>
+                    <button
+                      type="button"
+                      id={"contenu-youtube-play-#{c.id}"}
+                      phx-click="play_youtube"
+                      phx-value-id={c.id}
+                      class="group relative block h-full w-full"
+                      aria-label="Lire la vidéo"
+                    >
                       <img
-                        id={"contenu-figure-img-#{c.id}"}
-                        src={contenu_figure_url(c)}
-                        alt="Schéma explicatif"
-                        class="block h-full w-full object-contain"
+                        id={"contenu-image-#{c.id}"}
+                        src={contenu_image_url(c)}
+                        alt=""
+                        loading="lazy"
+                        referrerpolicy="no-referrer"
+                        class={[
+                          "h-full w-full transition duration-300 group-hover:scale-[1.02]",
+                          if(contenu_youtube_shorts?(c), do: "object-contain", else: "object-cover")
+                        ]}
                       />
-                    <% MapSet.member?(@contenu_fig_pending, c.id) -> %>
-                      <p
-                        id={"contenu-figure-pending-#{c.id}"}
-                        class="flex h-full items-center justify-center text-xs text-zinc-500"
-                      >
-                        Dessin en cours…
-                      </p>
-                    <% true -> %>
-                      <button
-                        type="button"
-                        id={"contenu-figure-generate-#{c.id}"}
-                        phx-click="generate_contenu_figure"
-                        phx-value-id={c.id}
-                        class="flex h-full w-full items-center justify-center gap-2 text-sm font-medium text-zinc-300 transition hover:bg-white/[0.03] hover:text-emerald-300"
-                      >
-                        Générer le dessin
-                      </button>
+                      <span class="pointer-events-none absolute inset-0 flex items-center justify-center">
+                        <span class="flex size-14 items-center justify-center rounded-full bg-black/60 shadow-lg backdrop-blur-sm transition group-hover:bg-red-600/85">
+                          <.icon name="hero-play-solid" class="size-7 translate-x-0.5 text-white" />
+                        </span>
+                      </span>
+                    </button>
                   <% end %>
                 </div>
               <% else %>
-                <div class="mt-3 h-[58vh] min-h-[320px] max-h-[600px] overflow-y-auto pr-1">
-                  <%= if c.status == "en_cours" do %>
-                    <div class="space-y-2" aria-hidden="true">
-                      <div class="h-3 w-full animate-pulse rounded bg-white/5"></div>
-                      <div class="h-3 w-11/12 animate-pulse rounded bg-white/5"></div>
-                      <div class="h-3 w-9/12 animate-pulse rounded bg-white/5"></div>
-                    </div>
-                  <% else %>
-                    <p class="text-[15px] leading-relaxed whitespace-pre-line text-zinc-400">
-                      {c.body}
-                    </p>
-                  <% end %>
+                <div class="mt-3 flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
+                  <div class="min-w-0 flex-1">
+                    <%= if c.status == "prete" do %>
+                      <div id={"contenu-tabs-#{c.id}"} class="flex items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          id={"contenu-tab-texte-#{c.id}"}
+                          phx-click="contenu_tab"
+                          phx-value-id={c.id}
+                          phx-value-tab="texte"
+                          class={[
+                            "rounded-full px-3 py-1 text-[11px] font-medium transition",
+                            contenu_tab(@contenu_tabs, c.id) == "texte" && "bg-white text-zinc-900",
+                            contenu_tab(@contenu_tabs, c.id) != "texte" &&
+                              "border border-white/10 text-zinc-400 hover:text-zinc-200"
+                          ]}
+                        >
+                          Texte
+                        </button>
+                        <button
+                          type="button"
+                          id={"contenu-tab-dessin-#{c.id}"}
+                          phx-click="contenu_tab"
+                          phx-value-id={c.id}
+                          phx-value-tab="dessin"
+                          class={[
+                            "rounded-full px-3 py-1 text-[11px] font-medium transition",
+                            contenu_tab(@contenu_tabs, c.id) == "dessin" && "bg-white text-zinc-900",
+                            contenu_tab(@contenu_tabs, c.id) != "dessin" &&
+                              "border border-white/10 text-zinc-400 hover:text-zinc-200"
+                          ]}
+                        >
+                          Dessin
+                        </button>
+                      </div>
+                    <% end %>
+
+                    <%= if contenu_tab(@contenu_tabs, c.id) == "dessin" and c.status == "prete" do %>
+                      <div
+                        id={"contenu-figure-box-#{c.id}"}
+                        class="mt-3 h-[58vh] max-h-[500px] min-h-[320px] overflow-hidden rounded-xl bg-zinc-950/40"
+                      >
+                        <%= cond do %>
+                          <% contenu_figure_url(c) -> %>
+                            <img
+                              id={"contenu-figure-img-#{c.id}"}
+                              src={contenu_figure_url(c)}
+                              alt="Schéma explicatif"
+                              class="block h-full w-full object-contain"
+                            />
+                          <% MapSet.member?(@contenu_fig_pending, c.id) -> %>
+                            <p
+                              id={"contenu-figure-pending-#{c.id}"}
+                              class="flex h-full items-center justify-center text-xs text-zinc-500"
+                            >
+                              Dessin en cours…
+                            </p>
+                          <% true -> %>
+                            <button
+                              type="button"
+                              id={"contenu-figure-generate-#{c.id}"}
+                              phx-click="generate_contenu_figure"
+                              phx-value-id={c.id}
+                              class="flex h-full w-full items-center justify-center gap-2 text-sm font-medium text-zinc-300 transition hover:bg-white/[0.03] hover:text-emerald-300"
+                            >
+                              Générer le dessin
+                            </button>
+                        <% end %>
+                      </div>
+                    <% else %>
+                      <div class="mt-3 h-[58vh] max-h-[500px] min-h-[320px] overflow-y-auto pr-1">
+                        <%= if c.status == "en_cours" do %>
+                          <div class="space-y-2" aria-hidden="true">
+                            <div class="h-3 w-full animate-pulse rounded bg-white/5"></div>
+                            <div class="h-3 w-11/12 animate-pulse rounded bg-white/5"></div>
+                            <div class="h-3 w-9/12 animate-pulse rounded bg-white/5"></div>
+                          </div>
+                        <% else %>
+                          <p class="text-[15px] leading-relaxed whitespace-pre-line text-zinc-400">
+                            {c.body}
+                          </p>
+                        <% end %>
+                      </div>
+                    <% end %>
+                  </div>
+
+                  <a
+                    :if={c.image_url}
+                    id={"contenu-image-link-#{c.id}"}
+                    href={c.source_url || "#"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="order-first block shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-zinc-950/40 lg:order-none lg:w-72 xl:w-80"
+                  >
+                    <img
+                      id={"contenu-image-#{c.id}"}
+                      src={contenu_image_url(c)}
+                      alt=""
+                      loading="lazy"
+                      referrerpolicy="no-referrer"
+                      class="aspect-video w-full object-cover transition duration-300 hover:scale-[1.03]"
+                    />
+                  </a>
                 </div>
               <% end %>
 

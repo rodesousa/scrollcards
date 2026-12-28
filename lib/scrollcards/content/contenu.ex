@@ -6,6 +6,7 @@ defmodule Scrollcards.Content.Contenu do
     field :title, :string
     field :body, :string
     field :source_url, :string
+    field :image_url, :string
     field :published_at, :utc_datetime_usec
     field :position, :integer
     field :status, :string, default: "prete"
@@ -22,6 +23,7 @@ defmodule Scrollcards.Content.Contenu do
       :title,
       :body,
       :source_url,
+      :image_url,
       :published_at,
       :position,
       :status,

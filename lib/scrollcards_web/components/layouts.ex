@@ -36,7 +36,7 @@ defmodule ScrollcardsWeb.Layouts do
   def app(assigns) do
     ~H"""
     <div class="min-h-dvh bg-zinc-950 text-zinc-100 antialiased">
-      <header class="mx-auto flex w-full max-w-md items-center justify-between px-5 pt-5 pb-2">
+      <header class="mx-auto flex w-full max-w-md items-center justify-between px-5 pt-5 pb-2 lg:max-w-none lg:px-6 lg:pt-6">
         <a href="/" class="flex items-center gap-2 text-sm font-semibold tracking-tight text-zinc-200">
           <span class="inline-block size-2 rounded-full bg-emerald-400"></span> scrollcards
         </a>
@@ -51,7 +51,7 @@ defmodule ScrollcardsWeb.Layouts do
         </div>
       </header>
 
-      <main class="mx-auto w-full max-w-md px-3 pt-2 pb-24">
+      <main class="mx-auto w-full max-w-md px-3 pt-2 pb-24 lg:max-w-none lg:px-6 lg:pt-4">
         {render_slot(@inner_block)}
       </main>
 

@@ -40,6 +40,7 @@ defmodule Scrollcards.Workers.FetchFlux do
               title: item.title || "(sans titre)",
               body: item.body,
               source_url: item.link,
+              image_url: item.image_url,
               published_at: item.published_at,
               position: i
             })
