@@ -11,11 +11,11 @@ defmodule Scrollcards.Generation.LLM do
   @behaviour Scrollcards.Generation
 
   @timeout_ms 180_000
-  @plan_rule "Entre 1 et 10 éléments : le nombre doit suivre la consigne et la matière (par exemple une par phase ou section demandée), jamais un nombre imposé."
+  @plan_rule "Nombre d'éléments : suis strictement la dernière demande. Si elle demande explicitement un nombre (par exemple « encore 10 autres »), produis exactement ce nombre. Si elle formule un ajout au singulier (par exemple « ajoute hurry up »), produis exactement 1 élément. Sinon, entre 1 et 10 selon la matière."
 
   @impl true
   def generate(kind, prompt, inputs) do
-    full = build_prompt(kind, prompt, inputs)
+    full = build_messages(kind, prompt, inputs)
 
     case run_llm(full) do
       {:ok, text} -> parse(kind, text)
@@ -32,6 +32,80 @@ defmodule Scrollcards.Generation.LLM do
   end
 
   ## Prompts
+
+  # Extension d'une pastille (conversation de plusieurs prompts) : on envoie un
+  # message système (règles + matière + éléments déjà présents) suivi d'un message
+  # utilisateur par demande, dans l'ordre, au lieu de concaténer les consignes.
+  @doc false
+  def build_messages(kind, prompt, inputs) when kind in ["plan_fiches", "plan_contenu"] do
+    conversation = conversation(inputs)
+
+    if length(conversation) > 1 do
+      [ReqLLM.Context.text(:system, plan_system(kind, inputs))] ++
+        Enum.map(conversation, &ReqLLM.Context.text(:user, &1))
+    else
+      build_prompt(kind, prompt, inputs)
+    end
+  end
+
+  @doc false
+  def build_messages(kind, prompt, inputs), do: build_prompt(kind, prompt, inputs)
+
+  defp conversation(inputs) when is_map(inputs) do
+    case inputs["conversation"] do
+      list when is_list(list) ->
+        list
+        |> Enum.map(&String.trim(to_string(&1 || "")))
+        |> Enum.reject(&(&1 == ""))
+
+      _ ->
+        []
+    end
+  end
+
+  defp conversation(_), do: []
+
+  defp plan_system("plan_fiches", inputs) do
+    """
+    Tu es un générateur de fiches de révision en français.
+
+    Matière :
+    #{matiere(inputs)}
+    #{existant(inputs)}
+    On te donne ci-dessous la conversation des demandes successives de l'utilisateur
+    pour cette pastille. La dernière demande est l'extension à traiter maintenant :
+    tiens compte des demandes précédentes et décide des nouvelles questions à poser
+    pour y répondre, une par notion utile, formulées seules (une seule idée par
+    question), sans répéter les questions déjà présentes.
+    #{@plan_rule}
+    Ajoute pour chaque question le numéro du document de la matière dont elle découle
+    (0 pour le premier [doc 0], etc.).
+
+    Réponds UNIQUEMENT par un tableau JSON valide, sans texte autour, sans Markdown :
+    [{"question": "...", "source": 0}]
+    """
+  end
+
+  defp plan_system("plan_contenu", inputs) do
+    """
+    Tu es un planificateur de contenus pédagogiques en français.
+
+    Matière :
+    #{matiere(inputs)}
+    #{existant(inputs)}
+    On te donne ci-dessous la conversation des demandes successives de l'utilisateur
+    pour cette pastille. La dernière demande est l'extension à traiter maintenant :
+    tiens compte des demandes précédentes et décide des nouveaux titres de contenus
+    à rédiger, un par partie utile de la matière, sans répéter les éléments déjà
+    présents.
+    #{@plan_rule}
+    Ajoute pour chaque titre le numéro du document de la matière dont il découle
+    (0 pour le premier [doc 0], etc.).
+
+    Réponds UNIQUEMENT par un tableau JSON valide, sans texte autour, sans Markdown :
+    [{"title": "...", "source": 0}]
+    """
+  end
 
   defp build_prompt("recherche", prompt, _inputs) do
     """

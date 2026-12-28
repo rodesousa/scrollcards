@@ -11,7 +11,7 @@ defmodule Scrollcards.Workers.Plan do
   import Ecto.Query
 
   alias Scrollcards.{Content, Extraction, Generation, GenerationQueue, Repo, WebSearch}
-  alias Scrollcards.Content.{Fiche, Pastille}
+  alias Scrollcards.Content.{Fiche, GenerationJob, Pastille}
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"job_id" => job_id}}) do
@@ -30,7 +30,7 @@ defmodule Scrollcards.Workers.Plan do
         stored_documents(pastille) != [] ->
           {stored_documents(pastille), inputs}
 
-        String.trim(job.prompt || "") != "" ->
+        String.trim(job.prompt || "") != "" and web_search?(inputs) ->
           case web_documents(job.prompt) do
             {:ok, docs, sources} -> {docs, Map.put(inputs, "sources", sources)}
             {:error, _} -> {[], inputs}
@@ -49,7 +49,11 @@ defmodule Scrollcards.Workers.Plan do
     existing = existing_titles(pastille, job.kind)
     plan_kind = "plan_" <> job.kind
 
-    gen_inputs = %{"documents" => documents, "existing" => existing}
+    gen_inputs = %{
+      "documents" => documents,
+      "existing" => existing,
+      "conversation" => conversation(job, pastille)
+    }
 
     case Generation.generate(plan_kind, job.prompt, gen_inputs) do
       {:ok, %{contenus: contenus, fiches: fiches}} ->
@@ -241,7 +245,34 @@ defmodule Scrollcards.Workers.Plan do
     end
   end
 
+  # Recherche web : création initiale sans matière (comme avant), ou extension
+  # lorsqu'elle est explicitement demandée via la case « Chercher sur le web ».
+  defp web_search?(inputs) when is_map(inputs) do
+    inputs["more"] != true or inputs["web"] == true
+  end
+
+  defp web_search?(_), do: true
+
   ## Titres déjà présents (à ne pas répéter)
+
+  # Conversation de la pastille : tous les prompts des jobs de même kind, dans
+  # l'ordre chronologique (prompt d'origine puis extensions), le job courant en
+  # dernier. Sert à envoyer les demandes comme messages séparés au LLM.
+  defp conversation(job, pastille) do
+    previous =
+      from(g in GenerationJob,
+        where:
+          g.pastille_id == ^pastille.id and g.kind == ^job.kind and g.id != ^job.id and
+            g.status != "failed" and not is_nil(g.prompt),
+        order_by: [asc: g.inserted_at, asc: g.id],
+        select: g.prompt
+      )
+      |> Repo.all()
+
+    (previous ++ [job.prompt])
+    |> Enum.map(&String.trim(to_string(&1 || "")))
+    |> Enum.reject(&(&1 == ""))
+  end
 
   defp existing_titles(pastille, "fiches") do
     from(f in Fiche, where: f.pastille_id == ^pastille.id, select: f.question)

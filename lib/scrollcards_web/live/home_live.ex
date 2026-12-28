@@ -32,6 +32,7 @@ defmodule ScrollcardsWeb.HomeLive do
       |> assign(:total_fiches, 0)
       |> assign(:settings, nil)
       |> assign(:form_more, more_form())
+      |> assign(:more_has_docs, false)
       |> assign(:show_contenu_figure, nil)
       |> assign(:contenu_tabs, %{})
       |> assign(:contenu_fig_pending, MapSet.new())
@@ -112,12 +113,24 @@ defmodule ScrollcardsWeb.HomeLive do
     {:noreply, socket}
   end
 
-  def handle_event("archive", _params, socket) do
+  def handle_event("open_delete", _params, socket) do
+    case socket.assigns.selected do
+      %Content.Pastille{} -> {:noreply, assign(socket, modal: :supprimer)}
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("confirm_delete", _params, socket) do
     with %Content.Pastille{} = pastille <- socket.assigns.selected do
       {:ok, _} = Content.archive_pastille(pastille)
     end
 
-    {:noreply, socket |> assign(:selected, nil) |> load_pastilles() |> auto_select()}
+    {:noreply,
+     socket
+     |> assign(:modal, nil)
+     |> assign(:selected, nil)
+     |> load_pastilles()
+     |> auto_select()}
   end
 
   def handle_event("open_settings", _params, socket) do
@@ -131,7 +144,13 @@ defmodule ScrollcardsWeb.HomeLive do
   end
 
   def handle_event("open_more", _params, socket) do
-    {:noreply, socket |> assign(:modal, :more) |> assign(:form_more, more_form())}
+    has_docs = pastille_has_documents?(socket.assigns.selected)
+
+    {:noreply,
+     socket
+     |> assign(:modal, :more)
+     |> assign(:more_has_docs, has_docs)
+     |> assign(:form_more, more_form(has_docs))}
   end
 
   def handle_event("play_youtube", %{"id" => id}, socket) do
@@ -160,13 +179,15 @@ defmodule ScrollcardsWeb.HomeLive do
 
   def handle_event("submit_more", %{"more" => params}, socket) do
     with %Content.Pastille{} = pastille <- socket.assigns.selected do
+      kind = if pastille.kind == "contenu", do: "contenu", else: "fiches"
+
       {:ok, _job} =
         Content.create_generation_job(%{
           user_id: socket.assigns.current_user.id,
           pastille_id: pastille.id,
-          kind: "fiches",
+          kind: kind,
           prompt: params["prompt"],
-          inputs: %{"more" => true}
+          inputs: %{"more" => true, "web" => params["web"] == "true"}
         })
         |> tap(fn {:ok, job} ->
           GenerationQueue.enqueue_plan(job.id, socket.assigns.current_user.id)
@@ -486,10 +507,27 @@ defmodule ScrollcardsWeb.HomeLive do
   defp matiere_key("creer"), do: :matiere_creer
   defp matiere_key("apprendre"), do: :matiere_apprendre
 
-  defp more_form, do: to_form(%{"prompt" => ""}, as: :more)
+  defp more_form(web \\ false), do: to_form(%{"prompt" => "", "web" => web}, as: :more)
+
+  # La case « Chercher sur le web » n'a de sens que si la pastille a déjà une
+  # matière (documents stockés, lien/fichier d'origine ou sources web déjà récupérées).
+  defp pastille_has_documents?(%Content.Pastille{} = pastille) do
+    stored = match?(%{"list" => [_ | _]}, pastille.documents)
+
+    stored or
+      Enum.any?(Content.job_inputs(pastille.id), fn inputs ->
+        is_map(inputs) and
+          ((is_list(inputs["links"]) and inputs["links"] != []) or
+             (is_list(inputs["files"]) and inputs["files"] != []) or
+             (is_list(inputs["sources"]) and inputs["sources"] != []))
+      end)
+  end
+
+  defp pastille_has_documents?(_), do: false
 
   defp build_settings(%Content.Pastille{} = pastille) do
     job = Content.latest_job(pastille.id)
+    prompt_job = Content.original_job(pastille.id) || job
     inputs = (job && job.inputs) || %{}
 
     items =
@@ -524,7 +562,7 @@ defmodule ScrollcardsWeb.HomeLive do
       kind: pastille.kind,
       status: pastille.status,
       source: settings_source(pastille, inputs),
-      prompt: (job && job.prompt) || "",
+      prompt: (prompt_job && prompt_job.prompt) || "",
       sources: inputs["sources"] || [],
       items: items
     }
@@ -775,12 +813,12 @@ defmodule ScrollcardsWeb.HomeLive do
 
           <div class="flex shrink-0 items-center gap-1">
             <button
-              :if={@selected.kind == "fiches"}
+              :if={@selected.kind in ["fiches", "contenu"]}
               id="more-btn"
               phx-click="open_more"
               class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-emerald-300"
             >
-              + Questions
+              + Ajouter
             </button>
             <button
               id="settings-btn"
@@ -790,11 +828,11 @@ defmodule ScrollcardsWeb.HomeLive do
               Réglages
             </button>
             <button
-              id="archive-btn"
-              phx-click="archive"
+              id="delete-btn"
+              phx-click="open_delete"
               class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-amber-300"
             >
-              Archiver
+              Supprimer
             </button>
           </div>
         </div>
@@ -1125,15 +1163,27 @@ defmodule ScrollcardsWeb.HomeLive do
                 >
                   source ↗
                 </a>
-                <button
-                  :if={c.status == "prete"}
-                  id={"apprendre-ca-#{c.id}"}
-                  phx-click="apprendre_ca"
-                  phx-value-id={c.id}
-                  class="ml-auto rounded-full bg-white/5 px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
-                >
-                  Apprendre ça
-                </button>
+                <div class="ml-auto flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    id={"supprimer-contenu-#{c.id}"}
+                    phx-click="delete_item"
+                    phx-value-kind="contenu"
+                    phx-value-id={c.id}
+                    class="rounded-full px-3 py-1.5 text-xs font-medium text-zinc-500 transition hover:bg-white/5 hover:text-rose-300"
+                  >
+                    Supprimer
+                  </button>
+                  <button
+                    :if={c.status == "prete"}
+                    id={"apprendre-ca-#{c.id}"}
+                    phx-click="apprendre_ca"
+                    phx-value-id={c.id}
+                    class="rounded-full bg-white/5 px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
+                  >
+                    Apprendre ça
+                  </button>
+                </div>
               </div>
             </article>
           </div>
@@ -1332,6 +1382,40 @@ defmodule ScrollcardsWeb.HomeLive do
         </div>
       <% end %>
 
+      <%!-- Modal : supprimer une pastille --%>
+      <%= if @modal == :supprimer do %>
+        <div
+          id="modal-supprimer"
+          class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 backdrop-blur-sm sm:items-center"
+        >
+          <div class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl">
+            <h2 class="text-base font-semibold text-zinc-100">Supprimer cette pastille ?</h2>
+            <p class="mt-2 text-sm leading-relaxed text-zinc-400">
+              <span :if={@selected} class="font-medium text-zinc-200">{@selected.name}</span>
+              et tous ses contenus seront retirés de ton écran. Cette action est définitive.
+            </p>
+            <div class="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                id="delete-cancel"
+                phx-click="close_modal"
+                class="rounded-xl px-4 py-2 text-sm text-zinc-400 transition hover:text-zinc-200"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                id="delete-confirm"
+                phx-click="confirm_delete"
+                class="rounded-xl bg-rose-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-rose-400"
+              >
+                Supprimer
+              </button>
+            </div>
+          </div>
+        </div>
+      <% end %>
+
       <%!-- Modal : apprendre ça --%>
       <%= if @modal == :ca do %>
         <div
@@ -1493,7 +1577,11 @@ defmodule ScrollcardsWeb.HomeLive do
         >
           <div class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl">
             <div class="mb-4 flex items-center justify-between">
-              <h2 class="text-base font-semibold text-zinc-100">Ajouter des questions</h2>
+              <h2 class="text-base font-semibold text-zinc-100">
+                {if @selected && @selected.kind == "contenu",
+                  do: "Ajouter du contenu",
+                  else: "Ajouter des questions"}
+              </h2>
               <button
                 id="more-x"
                 phx-click="close_modal"
@@ -1507,9 +1595,29 @@ defmodule ScrollcardsWeb.HomeLive do
               <.input
                 field={@form_more[:prompt]}
                 type="textarea"
-                label="Prompt (sujet des nouvelles questions ; les questions déjà présentes seront exclues)"
+                label={
+                  if @selected && @selected.kind == "contenu",
+                    do: "Dis ce que tu veux ajouter",
+                    else: "Dis ce que tu veux apprendre en plus"
+                }
+                placeholder="Ex. : tiens, rajoute des questions sur la gestion du risque"
                 class={@input_class}
               />
+
+              <div
+                :if={@more_has_docs}
+                class="mb-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3"
+              >
+                <.input
+                  field={@form_more[:web]}
+                  type="checkbox"
+                  label="Chercher sur le web"
+                  class="size-4 accent-emerald-400"
+                />
+                <p class="text-[11px] leading-relaxed text-zinc-500">
+                  Coché : va chercher des informations sur le web pour ce sujet (plus lent, ajoute des sources).
+                </p>
+              </div>
               <div class="flex justify-end gap-2">
                 <button
                   type="button"
@@ -1524,7 +1632,7 @@ defmodule ScrollcardsWeb.HomeLive do
                   id="more-submit"
                   class="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300"
                 >
-                  Confirmer
+                  Ajouter
                 </button>
               </div>
             </.form>

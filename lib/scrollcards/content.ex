@@ -30,6 +30,23 @@ defmodule Scrollcards.Content do
     |> Repo.one()
   end
 
+  def original_job(pastille_id) do
+    from(j in GenerationJob,
+      where: j.pastille_id == ^pastille_id and not is_nil(j.prompt) and j.prompt != "",
+      order_by: [asc: j.id],
+      limit: 1
+    )
+    |> Repo.one()
+  end
+
+  def job_inputs(pastille_id) do
+    from(j in GenerationJob,
+      where: j.pastille_id == ^pastille_id,
+      select: j.inputs
+    )
+    |> Repo.all()
+  end
+
   def fiches_count(pastille_id) do
     from(f in Fiche, where: f.pastille_id == ^pastille_id, select: count(f.id))
     |> Repo.one()

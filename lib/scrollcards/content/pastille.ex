@@ -24,7 +24,7 @@ defmodule Scrollcards.Content.Pastille do
 
   def changeset(pastille, attrs) do
     pastille
-    |> cast(attrs, [:kind, :status, :name, :url, :position, :archived_at])
+    |> cast(attrs, [:kind, :status, :name, :url, :position, :documents, :archived_at])
     |> validate_required([:kind, :status, :name])
     |> validate_inclusion(:kind, @kinds)
     |> validate_inclusion(:status, @statuses)
