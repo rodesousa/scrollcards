@@ -1258,7 +1258,10 @@ defmodule ScrollcardsWeb.HomeLive do
           id="modal-creer"
           class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 backdrop-blur-sm sm:items-center"
         >
-          <div class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl">
+          <div
+            phx-click-away="close_modal"
+            class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl"
+          >
             <div class="mb-4 flex items-center justify-between">
               <h2 class="text-base font-semibold text-zinc-100">Créer un contenu</h2>
               <button
@@ -1318,7 +1321,10 @@ defmodule ScrollcardsWeb.HomeLive do
           id="modal-apprendre"
           class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 backdrop-blur-sm sm:items-center"
         >
-          <div class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl">
+          <div
+            phx-click-away="close_modal"
+            class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl"
+          >
             <div class="mb-4 flex items-center justify-between">
               <h2 class="text-base font-semibold text-zinc-100">Je veux apprendre un truc</h2>
               <button
@@ -1383,7 +1389,10 @@ defmodule ScrollcardsWeb.HomeLive do
           id="modal-flux"
           class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 backdrop-blur-sm sm:items-center"
         >
-          <div class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl">
+          <div
+            phx-click-away="close_modal"
+            class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl"
+          >
             <div class="mb-4 flex items-center justify-between">
               <h2 class="text-base font-semibold text-zinc-100">Suivre un flux</h2>
               <button
@@ -1483,7 +1492,10 @@ defmodule ScrollcardsWeb.HomeLive do
           id="modal-supprimer"
           class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 backdrop-blur-sm sm:items-center"
         >
-          <div class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl">
+          <div
+            phx-click-away="close_modal"
+            class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl"
+          >
             <h2 class="text-base font-semibold text-zinc-100">Supprimer cette pastille ?</h2>
             <p class="mt-2 text-sm leading-relaxed text-zinc-400">
               <span :if={@selected} class="font-medium text-zinc-200">{@selected.name}</span>
@@ -1517,7 +1529,10 @@ defmodule ScrollcardsWeb.HomeLive do
           id="modal-ca"
           class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 backdrop-blur-sm sm:items-center"
         >
-          <div class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl">
+          <div
+            phx-click-away="close_modal"
+            class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl"
+          >
             <div class="mb-4 flex items-start justify-between gap-3">
               <div>
                 <h2 class="text-base font-semibold text-zinc-100">Apprendre ça</h2>
@@ -1574,7 +1589,10 @@ defmodule ScrollcardsWeb.HomeLive do
           id="modal-settings"
           class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 backdrop-blur-sm sm:items-center"
         >
-          <div class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl">
+          <div
+            phx-click-away="close_modal"
+            class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl"
+          >
             <div class="mb-4 flex items-center justify-between">
               <h2 class="text-base font-semibold text-zinc-100">Réglages</h2>
               <button
@@ -1697,7 +1715,10 @@ defmodule ScrollcardsWeb.HomeLive do
           id="modal-more"
           class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 backdrop-blur-sm sm:items-center"
         >
-          <div class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl">
+          <div
+            phx-click-away="close_modal"
+            class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl"
+          >
             <div class="mb-4 flex items-center justify-between">
               <h2 class="text-base font-semibold text-zinc-100">
                 {if @selected && @selected.kind == "contenu",
