@@ -26,6 +26,18 @@ defmodule Scrollcards.ContentTest do
     assert [%{name: "One Piece"}] = Content.list_pastilles(user.id)
   end
 
+  test "une pastille non-flux reçoit un avatar identicon à la création, pas une pastille flux" do
+    user = user()
+
+    {:ok, fiches} =
+      Content.create_pastille(user, %{kind: "fiches", status: "en_cours", name: "Avec avatar"})
+
+    assert String.starts_with?(fiches.avatar_url, "data:image/svg+xml;base64,")
+
+    {:ok, flux} = Content.create_pastille(user, %{kind: "flux", status: "en_cours", name: "Flux"})
+    assert flux.avatar_url == nil
+  end
+
   test "une fiche est due tout de suite, puis FSRS fixe la prochaine échéance" do
     user = user()
 

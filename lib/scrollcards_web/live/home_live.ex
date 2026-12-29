@@ -143,6 +143,20 @@ defmodule ScrollcardsWeb.HomeLive do
     end
   end
 
+  def handle_event("random_avatar", _params, socket) do
+    with %Content.Pastille{} = pastille <- socket.assigns.selected,
+         {:ok, updated} <-
+           Content.update_pastille(pastille, %{avatar_url: Scrollcards.Avatar.random()}) do
+      {:noreply,
+       socket
+       |> assign(:selected, updated)
+       |> assign(:settings, build_settings(updated))
+       |> load_pastilles()}
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
   def handle_event("open_more", _params, socket) do
     has_docs = pastille_has_documents?(socket.assigns.selected)
 
@@ -1573,6 +1587,33 @@ defmodule ScrollcardsWeb.HomeLive do
             </div>
 
             <dl class="space-y-3 text-sm">
+              <div :if={@selected && @selected.kind != "flux"}>
+                <dt class="text-[11px] tracking-widest text-zinc-500 uppercase">Avatar</dt>
+                <dd class="mt-1.5 flex items-center gap-3">
+                  <span class="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-white/5">
+                    <img
+                      :if={@selected.avatar_url}
+                      src={@selected.avatar_url}
+                      alt=""
+                      class="size-full object-cover"
+                    />
+                    <span
+                      :if={is_nil(@selected.avatar_url)}
+                      class="text-sm font-semibold text-zinc-300"
+                    >
+                      {initial(@selected.name)}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    id="random-avatar"
+                    phx-click="random_avatar"
+                    class="rounded-full bg-white/5 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
+                  >
+                    Aléatoire
+                  </button>
+                </dd>
+              </div>
               <div>
                 <dt class="text-[11px] tracking-widest text-zinc-500 uppercase">Nom</dt>
                 <dd class="mt-0.5 text-zinc-200">{@settings.name}</dd>

@@ -64,9 +64,24 @@ defmodule Scrollcards.Content do
       from(p in Pastille, where: p.user_id == ^user_id, select: coalesce(max(p.position), -1) + 1)
       |> Repo.one()
 
+    attrs = maybe_generate_avatar(attrs)
+
     %Pastille{user_id: user_id}
     |> Pastille.changeset(attrs |> Map.put(:position, next_position))
     |> Repo.insert()
+  end
+
+  # Les pastilles non-flux reçoivent un identicon généré à la création
+  # (les flux ont l'avatar/logo de leur source).
+  defp maybe_generate_avatar(attrs) do
+    kind = Map.get(attrs, :kind) || Map.get(attrs, "kind")
+    avatar = Map.get(attrs, :avatar_url) || Map.get(attrs, "avatar_url")
+
+    if kind != "flux" and avatar in [nil, ""] do
+      Map.put(attrs, :avatar_url, Scrollcards.Avatar.random())
+    else
+      attrs
+    end
   end
 
   def update_pastille(%Pastille{} = pastille, attrs) do
