@@ -318,10 +318,12 @@ defmodule ScrollcardsWeb.HomeLive do
     end
   end
 
-  def handle_event("submit_creer", %{"creer" => params}, socket) do
+  def handle_event("submit_creer", %{"creer" => params} = payload, socket) do
     user = socket.assigns.current_user
     files = store_files(socket)
-    links = links_from(params, files)
+    # L'input lien est rendu hors du sous-formulaire `creer[...]` : il arrive
+    # donc à la racine du payload, pas dans `params`.
+    links = links_from(Map.put(params, "link", payload["link"]), files)
 
     attrs = %{kind: "contenu", status: "en_cours", name: String.trim(params["name"])}
 
@@ -348,10 +350,10 @@ defmodule ScrollcardsWeb.HomeLive do
     end
   end
 
-  def handle_event("submit_apprendre", %{"apprendre" => params}, socket) do
+  def handle_event("submit_apprendre", %{"apprendre" => params} = payload, socket) do
     user = socket.assigns.current_user
     files = store_files(socket)
-    links = links_from(params, files)
+    links = links_from(Map.put(params, "link", payload["link"]), files)
 
     attrs = %{kind: "fiches", status: "en_cours", name: String.trim(params["name"])}
 

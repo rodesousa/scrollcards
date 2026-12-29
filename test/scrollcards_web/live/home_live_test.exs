@@ -113,6 +113,26 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     refute has_element?(view, "#random-avatar")
   end
 
+  test "le lien saisi à la création d'un contenu est transmis au job", %{conn: conn} do
+    user = user()
+    conn = login(conn, user)
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    view |> element("#plus-btn") |> render_click()
+    view |> element("#menu-creer") |> render_click()
+    view |> element("#add-link-creer") |> render_click()
+
+    view
+    |> form("#creer-form",
+      creer: %{name: "Actor", prompt: "explique le modele actor"},
+      link: "https://example.com/actor-model"
+    )
+    |> render_submit()
+
+    job = Scrollcards.Repo.one!(Scrollcards.Content.GenerationJob)
+    assert job.inputs["links"] == ["https://example.com/actor-model"]
+  end
+
   defp content_articles(view) do
     Regex.scan(~r/<article[^>]*id="contenu-\d+"/, render(view))
   end
