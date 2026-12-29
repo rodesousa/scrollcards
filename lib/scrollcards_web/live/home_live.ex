@@ -220,27 +220,46 @@ defmodule ScrollcardsWeb.HomeLive do
     {:noreply, socket}
   end
 
-  def handle_event("submit_flux", %{"flux" => %{"url" => url}}, socket) do
+  def handle_event("flux_mode", %{"mode" => mode}, socket) when mode in ~w(youtube autre) do
+    {:noreply, assign(socket, :flux_mode, mode)}
+  end
+
+  def handle_event("submit_flux", %{"flux" => params}, socket) do
     user = socket.assigns.current_user
-    url = String.trim(url)
+    mode = params["mode"] || socket.assigns.flux_mode
 
-    case Content.create_pastille(user, %{
-           kind: "flux",
-           status: "en_cours",
-           name: "Flux en cours…",
-           url: url
-         }) do
-      {:ok, pastille} ->
-        %{pastille_id: pastille.id} |> Workers.FetchFlux.new() |> Oban.insert()
+    url =
+      case mode do
+        "youtube" -> youtube_feed_url(params["youtube_id"])
+        _ -> params["url"] |> to_string() |> String.trim()
+      end
 
-        {:noreply,
-         socket
-         |> assign(modal: nil, menu_open: false)
-         |> load_pastilles()
-         |> select_pastille(pastille.id)}
+    if is_nil(url) or not String.starts_with?(url, ["http://", "https://"]) do
+      message =
+        if mode == "youtube",
+          do: "ID de chaîne YouTube manquant ou invalide.",
+          else: "URL de flux invalide."
 
-      {:error, _changeset} ->
-        {:noreply, put_flash(socket, :error, "URL de flux invalide.")}
+      {:noreply, put_flash(socket, :error, message)}
+    else
+      case Content.create_pastille(user, %{
+             kind: "flux",
+             status: "en_cours",
+             name: "Flux en cours…",
+             url: url
+           }) do
+        {:ok, pastille} ->
+          %{pastille_id: pastille.id} |> Workers.FetchFlux.new() |> Oban.insert()
+
+          {:noreply,
+           socket
+           |> assign(modal: nil, menu_open: false)
+           |> load_pastilles()
+           |> select_pastille(pastille.id)}
+
+        {:error, _changeset} ->
+          {:noreply, put_flash(socket, :error, "URL de flux invalide.")}
+      end
     end
   end
 
@@ -367,6 +386,29 @@ defmodule ScrollcardsWeb.HomeLive do
 
   ## Helpers
 
+  defp youtube_feed_url(input) when is_binary(input) do
+    value = String.trim(input)
+
+    cond do
+      value == "" ->
+        nil
+
+      match = Regex.run(~r/channel_id=([\w-]+)/, value) ->
+        "https://www.youtube.com/feeds/videos.xml?channel_id=#{Enum.at(match, 1)}"
+
+      match = Regex.run(~r{/channel/([\w-]+)}, value) ->
+        "https://www.youtube.com/feeds/videos.xml?channel_id=#{Enum.at(match, 1)}"
+
+      Regex.match?(~r/^UC[\w-]{10,}$/, value) ->
+        "https://www.youtube.com/feeds/videos.xml?channel_id=#{value}"
+
+      true ->
+        nil
+    end
+  end
+
+  defp youtube_feed_url(_), do: nil
+
   defp assign_forms(socket) do
     socket
     |> assign(:form_creer, to_form(%{"name" => "", "prompt" => "", "links" => ""}, as: :creer))
@@ -374,7 +416,8 @@ defmodule ScrollcardsWeb.HomeLive do
       :form_apprendre,
       to_form(%{"name" => "", "prompt" => "", "links" => ""}, as: :apprendre)
     )
-    |> assign(:form_flux, to_form(%{"url" => ""}, as: :flux))
+    |> assign(:form_flux, to_form(%{"youtube_id" => "", "url" => ""}, as: :flux))
+    |> assign(:flux_mode, "youtube")
     |> assign(:form_ca, to_form(%{"name" => "", "prompt" => ""}, as: :ca))
   end
 
@@ -766,8 +809,8 @@ defmodule ScrollcardsWeb.HomeLive do
                 <.icon name="hero-rss" class="size-5" />
               </span>
               <span>
-                <span class="block text-sm font-medium text-zinc-100">Suivre un flux RSS</span>
-                <span class="block text-xs text-zinc-500">un flux → une pastille d'articles</span>
+                <span class="block text-sm font-medium text-zinc-100">Suivre un flux</span>
+                <span class="block text-xs text-zinc-500">YouTube ou RSS → une pastille d'articles</span>
               </span>
             </button>
 
@@ -1322,7 +1365,7 @@ defmodule ScrollcardsWeb.HomeLive do
         >
           <div class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl">
             <div class="mb-4 flex items-center justify-between">
-              <h2 class="text-base font-semibold text-zinc-100">Suivre un flux RSS</h2>
+              <h2 class="text-base font-semibold text-zinc-100">Suivre un flux</h2>
               <button
                 id="flux-x"
                 phx-click="close_modal"
@@ -1333,32 +1376,64 @@ defmodule ScrollcardsWeb.HomeLive do
             </div>
 
             <.form for={@form_flux} id="flux-form" phx-submit="submit_flux">
-              <.input
-                field={@form_flux[:url]}
-                type="url"
-                label="URL du flux"
-                required
-                class={@input_class}
-              />
+              <input type="hidden" name="flux[mode]" value={@flux_mode} />
 
-              <div class="mt-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-xs leading-relaxed text-zinc-400">
-                <p class="font-medium text-zinc-300">Exemple : une chaîne YouTube</p>
-                <code
-                  id="flux-exemple-youtube"
-                  phx-no-curly-interpolation
-                  class="mt-1.5 block rounded-lg bg-black/40 px-2 py-1.5 font-mono text-[11px] break-all text-emerald-300"
-                >https://www.youtube.com/feeds/videos.xml?channel_id=UC...</code>
-                <p class="mt-2">
-                  Pour trouver l'ID de la chaîne : ouvre la page de la chaîne sur YouTube, clique sur
-                  <span class="text-zinc-300">« … »</span>
-                  dans la description, descends tout en bas, clique sur
-                  <span class="text-zinc-300">« Partager la chaîne »</span>
-                  et copie l'ID de la chaîne (<span class="font-mono text-zinc-300">UC…</span>).
-                </p>
-                <p class="mt-1.5 text-zinc-500">
-                  Tout flux RSS ou Atom classique fonctionne aussi.
-                </p>
+              <div class="mb-4 flex rounded-full bg-white/5 p-1 text-xs font-medium">
+                <button
+                  type="button"
+                  id="flux-mode-youtube"
+                  phx-click="flux_mode"
+                  phx-value-mode="youtube"
+                  class={[
+                    "flex-1 rounded-full px-3 py-1.5 transition",
+                    if(@flux_mode == "youtube",
+                      do: "bg-white/10 text-zinc-100",
+                      else: "text-zinc-500 hover:text-zinc-300"
+                    )
+                  ]}
+                >
+                  YouTube
+                </button>
+                <button
+                  type="button"
+                  id="flux-mode-autre"
+                  phx-click="flux_mode"
+                  phx-value-mode="autre"
+                  class={[
+                    "flex-1 rounded-full px-3 py-1.5 transition",
+                    if(@flux_mode == "autre",
+                      do: "bg-white/10 text-zinc-100",
+                      else: "text-zinc-500 hover:text-zinc-300"
+                    )
+                  ]}
+                >
+                  Autre flux
+                </button>
               </div>
+
+              <%= if @flux_mode == "youtube" do %>
+                <.input
+                  field={@form_flux[:youtube_id]}
+                  type="text"
+                  label="ID de la chaîne YouTube"
+                  placeholder="UC…"
+                  required
+                  class={@input_class}
+                />
+                <p class="mt-1.5 text-[11px] leading-relaxed text-zinc-500">
+                  Ouvre la page de la chaîne sur YouTube, clique sur « … » dans la description,
+                  descends tout en bas, clique sur « Partager la chaîne » et copie l'ID (UC…).
+                </p>
+              <% else %>
+                <.input
+                  field={@form_flux[:url]}
+                  type="url"
+                  label="URL du flux RSS / Atom"
+                  placeholder="https://…"
+                  required
+                  class={@input_class}
+                />
+              <% end %>
 
               <div class="mt-3 flex justify-end gap-2">
                 <button
