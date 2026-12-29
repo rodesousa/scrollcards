@@ -41,6 +41,36 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     assert src1 != src2
   end
 
+  test "les contenus se chargent par 4 avec un scroll infini", %{conn: conn} do
+    user = user()
+
+    {:ok, pastille} =
+      Content.create_pastille(user, %{kind: "contenu", status: "prete", name: "Pagination"})
+
+    for i <- 0..9 do
+      {:ok, _} =
+        Content.create_contenu(pastille, %{title: "Sujet #{i}", body: "texte", position: i})
+    end
+
+    conn = login(conn, user)
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    view |> element("#pastille-#{pastille.id}") |> render_click()
+
+    assert has_element?(view, "article[id^='contenu-']")
+    assert length(content_articles(view)) == 4
+    assert render(view) =~ "10 contenu(s)"
+    assert has_element?(view, "#contenus-more")
+
+    render_hook(view, "load_more", %{})
+    assert length(content_articles(view)) == 8
+    assert has_element?(view, "#contenus-more")
+
+    render_hook(view, "load_more", %{})
+    assert length(content_articles(view)) == 10
+    refute has_element?(view, "#contenus-more")
+  end
+
   test "le menu compte s'ouvre au clic, affiche l'email et change l'avatar", %{conn: conn} do
     user = user()
     conn = login(conn, user)
@@ -81,6 +111,10 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     view |> element("#settings-btn") |> render_click()
 
     refute has_element?(view, "#random-avatar")
+  end
+
+  defp content_articles(view) do
+    Regex.scan(~r/<article[^>]*id="contenu-\d+"/, render(view))
   end
 
   defp src_from_html(html) do

@@ -42,6 +42,52 @@ const Hooks = {
       })
     }
   },
+  // Scroll infini : quand la sentinelle en bas de liste entre à l'écran, demande
+  // au serveur les 4 contenus suivants (et recommence tant que la sentinelle reste visible).
+  LoadMore: {
+    mounted() {
+      this.pending = false
+      this.visible = false
+      this.io = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          this.visible = entry.isIntersecting
+          if (this.visible) this.maybeLoad()
+        }
+      }, {rootMargin: "300px"})
+      this.io.observe(this.el)
+    },
+    maybeLoad(force) {
+      if (this.pending || (!force && !this.visible)) return
+      this.pending = true
+      this.pushEvent("load_more", {}, (reply) => {
+        this.pending = false
+        if (reply.loaded >= reply.total) return
+        // Après le patch DOM : on ne continue que si la sentinelle est
+        // réellement encore proche du bas de l'écran (sinon on attend le scroll).
+        setTimeout(() => {
+          const rect = this.el.getBoundingClientRect()
+          const near = rect.top < window.innerHeight + 300 && rect.bottom > -300
+          if (near) this.maybeLoad(true)
+        }, 50)
+      })
+    },
+    destroyed() {
+      if (this.io) this.io.disconnect()
+    }
+  },
+  // Remet le scroll en haut quand on change de pastille (sinon rester en bas
+  // de la pastille précédente déclencherait tout de suite le scroll infini).
+  ScrollTop: {
+    mounted() {
+      this.selected = this.el.dataset.selected
+    },
+    updated() {
+      if (this.el.dataset.selected !== this.selected) {
+        this.selected = this.el.dataset.selected
+        window.scrollTo(0, 0)
+      }
+    }
+  },
   // Signale au serveur que la carte est visible depuis ~1 s (génération à la demande),
   // et prévient quand elle quitte l'écran (annulation du job encore en attente).
   Need: {

@@ -100,14 +100,27 @@ defmodule Scrollcards.Content do
     |> Repo.one()
   end
 
-  def list_contenus(pastille_id) do
+  def list_contenus(pastille_id, opts \\ []) do
     from(c in Contenu,
       where: c.pastille_id == ^pastille_id,
       order_by: [asc: c.position, asc: c.id],
       preload: [:figure_media]
     )
+    |> maybe_limit(opts[:limit])
+    |> maybe_offset(opts[:offset])
     |> Repo.all()
   end
+
+  def count_contenus(pastille_id) do
+    from(c in Contenu, where: c.pastille_id == ^pastille_id)
+    |> Repo.aggregate(:count)
+  end
+
+  defp maybe_limit(query, nil), do: query
+  defp maybe_limit(query, limit), do: limit(query, ^limit)
+
+  defp maybe_offset(query, nil), do: query
+  defp maybe_offset(query, offset), do: offset(query, ^offset)
 
   def get_contenu!(pastille_id, id) do
     Repo.get_by!(Contenu, id: id, pastille_id: pastille_id)

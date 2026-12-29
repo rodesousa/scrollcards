@@ -6,6 +6,7 @@ defmodule ScrollcardsWeb.HomeLive do
 
   @input_class "w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-emerald-400/50 focus:outline-none"
   @file_class "w-full text-xs text-zinc-400 file:mr-3 file:rounded-lg file:border-0 file:bg-white/10 file:px-3 file:py-1.5 file:text-xs file:text-zinc-200"
+  @contenus_page_size 4
 
   @impl true
   def mount(_params, _session, socket) do
@@ -27,6 +28,8 @@ defmodule ScrollcardsWeb.HomeLive do
       |> assign(:modal, nil)
       |> assign(:cible, nil)
       |> assign(:revealed, false)
+      |> assign(:contenus_limit, @contenus_page_size)
+      |> assign(:contenus_total, 0)
       |> assign(:fiche, nil)
       |> assign(:due_count, 0)
       |> assign(:pending_count, 0)
@@ -96,6 +99,25 @@ defmodule ScrollcardsWeb.HomeLive do
 
   def handle_event("cancel_upload", %{"ref" => ref}, socket) do
     {:noreply, cancel_upload(socket, :files, ref)}
+  end
+
+  def handle_event("load_more", _params, socket) do
+    new_limit =
+      min(socket.assigns.contenus_limit + @contenus_page_size, socket.assigns.contenus_total)
+
+    socket =
+      case socket.assigns.selected do
+        %Content.Pastille{id: id, kind: kind} when kind != "fiches" ->
+          socket
+          |> assign(:contenus_limit, new_limit)
+          |> assign(:contenus, Content.list_contenus(id, limit: new_limit, offset: 0))
+
+        _ ->
+          socket
+      end
+
+    {:reply, %{loaded: socket.assigns.contenus_limit, total: socket.assigns.contenus_total},
+     socket}
   end
 
   def handle_event("need", %{"kind" => kind, "id" => id}, socket) do
@@ -419,6 +441,9 @@ defmodule ScrollcardsWeb.HomeLive do
 
   ## Helpers
 
+  defp selected_id(%{id: id}), do: id
+  defp selected_id(_), do: nil
+
   defp youtube_feed_url(input) when is_binary(input) do
     value = String.trim(input)
 
@@ -469,6 +494,7 @@ defmodule ScrollcardsWeb.HomeLive do
     socket
     |> assign(:selected, %{id: id})
     |> assign(:contenu_playing, MapSet.new())
+    |> assign(:contenus_limit, @contenus_page_size)
     |> load_selected()
   end
 
@@ -481,13 +507,19 @@ defmodule ScrollcardsWeb.HomeLive do
 
       %{id: id} ->
         pastille = Content.get_pastille!(user_id, id)
+        contenus_total = if pastille.kind != "fiches", do: Content.count_contenus(id), else: 0
+
+        contenus =
+          if pastille.kind != "fiches" do
+            Content.list_contenus(id, limit: socket.assigns.contenus_limit, offset: 0)
+          else
+            []
+          end
 
         socket
         |> assign(:selected, pastille)
-        |> assign(
-          :contenus,
-          if(pastille.kind != "fiches", do: Content.list_contenus(id), else: [])
-        )
+        |> assign(:contenus_total, contenus_total)
+        |> assign(:contenus, contenus)
         |> assign(:due_count, if(pastille.kind == "fiches", do: Content.due_count(id), else: 0))
         |> assign(
           :pending_count,
@@ -766,7 +798,12 @@ defmodule ScrollcardsWeb.HomeLive do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_user} user_menu_open={@user_menu_open}>
       <%!-- Barre des pastilles --%>
-      <div id="pastille-bar" class="flex items-start gap-4 overflow-x-auto px-1 pt-1 pb-4">
+      <div
+        id="pastille-bar"
+        phx-hook="ScrollTop"
+        data-selected={selected_id(@selected)}
+        class="flex items-start gap-4 overflow-x-auto px-1 pt-1 pb-4"
+      >
         <button
           id="plus-btn"
           phx-click="menu"
@@ -889,7 +926,7 @@ defmodule ScrollcardsWeb.HomeLive do
             <%= if @selected.kind == "fiches" do %>
               {@total_fiches} fiche(s)
             <% else %>
-              {length(@contenus)} contenu(s)
+              {@contenus_total} contenu(s)
             <% end %>
           </span>
 
@@ -1068,7 +1105,10 @@ defmodule ScrollcardsWeb.HomeLive do
             <% end %>
           </div>
         <% true -> %>
-          <div id="contenus" class="mx-auto flex w-full max-w-[68rem] flex-col gap-4 pb-8">
+          <div
+            id="contenus"
+            class="mx-auto flex w-full max-w-[68rem] flex-col gap-4 pb-8"
+          >
             <div :if={@contenus == []} class="mt-16 text-center text-sm text-zinc-500">
               Aucun contenu pour l'instant.
             </div>
@@ -1268,6 +1308,16 @@ defmodule ScrollcardsWeb.HomeLive do
                 </div>
               </div>
             </article>
+
+            <div
+              :if={@contenus != [] and length(@contenus) < @contenus_total}
+              id="contenus-more"
+              phx-hook="LoadMore"
+              aria-hidden="true"
+              class="flex h-10 items-center justify-center"
+            >
+              <span class="size-1.5 animate-pulse rounded-full bg-zinc-600"></span>
+            </div>
           </div>
       <% end %>
 
