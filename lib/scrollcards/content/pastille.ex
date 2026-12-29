@@ -9,6 +9,7 @@ defmodule Scrollcards.Content.Pastille do
     field :url, :string
     field :position, :integer
     field :documents, :map
+    field :avatar_url, :string
     field :archived_at, :utc_datetime_usec
 
     belongs_to :user, Scrollcards.Accounts.User
@@ -24,7 +25,7 @@ defmodule Scrollcards.Content.Pastille do
 
   def changeset(pastille, attrs) do
     pastille
-    |> cast(attrs, [:kind, :status, :name, :url, :position, :documents, :archived_at])
+    |> cast(attrs, [:kind, :status, :name, :url, :position, :documents, :avatar_url, :archived_at])
     |> validate_required([:kind, :status, :name])
     |> validate_inclusion(:kind, @kinds)
     |> validate_inclusion(:status, @statuses)

@@ -32,11 +32,140 @@ defmodule Scrollcards.Flux do
         |> Enum.map(&parse_item/1)
         |> Enum.reject(&(is_nil(&1.title) and is_nil(&1.body)))
 
-      {:ok, %{title: title, items: items}}
+      {:ok, %{title: title, items: items, image: parse_feed_image(doc)}}
     rescue
       e -> {:error, Exception.message(e)}
     end
   end
+
+  # Avatar du flux : image/logo portés par le flux lui-même (RSS <image>,
+  # Atom <icon>/<logo>, itunes:image), sinon l'icône du site.
+  defp parse_feed_image(doc) do
+    [
+      ~x"//channel/image/url/text()"s,
+      ~x"//feed/icon/text()"s,
+      ~x"//feed/logo/text()"s,
+      ~x"//channel/*[name()='itunes:image']/@href"s,
+      ~x"//feed/*[name()='itunes:image']/@href"s
+    ]
+    |> Enum.map(fn path -> doc |> SweetXml.xpath(path) |> clean() end)
+    |> Enum.find(nil, &(&1 != nil and &1 != ""))
+    |> normalize_image_url()
+  rescue
+    _ -> nil
+  end
+
+  @doc """
+  Avatar d'une chaîne YouTube à partir de l'URL de son flux Atom
+  (`…?channel_id=UC…`) : l'image n'est pas dans le flux, on la lit dans la
+  meta og:image de la page de la chaîne.
+  """
+  def youtube_channel_avatar(url) when is_binary(url) do
+    case Regex.run(~r/channel_id=([\w-]+)/, url) do
+      [_, channel_id] ->
+        page_url = "https://www.youtube.com/channel/#{channel_id}"
+
+        case Req.get(page_url, decode_body: false, retry: false, receive_timeout: 15_000) do
+          {:ok, %Req.Response{status: 200, body: body}} ->
+            case Regex.run(~r/<meta property="og:image" content="([^"]+)"/, body) do
+              [_, image] -> normalize_avatar(image)
+              _ -> nil
+            end
+
+          _ ->
+            nil
+        end
+
+      _ ->
+        nil
+    end
+  end
+
+  def youtube_channel_avatar(_), do: nil
+
+  @doc "Icône du site hébergeant le flux (apple-touch-icon / favicon du site, sinon favicon Google)."
+  def favicon(url) when is_binary(url) do
+    case URI.parse(url) do
+      %URI{scheme: scheme, host: host} when is_binary(host) and host != "" ->
+        base = "#{scheme || "https"}://#{host}"
+        site_icon(base) || "https://www.google.com/s2/favicons?domain=#{host}&sz=128"
+
+      _ ->
+        nil
+    end
+  end
+
+  def favicon(_), do: nil
+
+  # Cherche dans le <head> de la page d'accueil la meilleure icône déclarée
+  # (apple-touch-icon en priorité, puis SVG, puis le plus grand sizes=).
+  defp site_icon(base) do
+    case Req.get(base, decode_body: false, retry: false, receive_timeout: 8_000) do
+      {:ok, %Req.Response{status: 200, body: body}} ->
+        tags =
+          Regex.scan(~r/<link\b[^>]*>/i, body)
+          |> Enum.map(fn [tag] ->
+            rel = (attr(tag, "rel") || "") |> String.downcase()
+            href = attr(tag, "href")
+
+            size =
+              case Regex.run(~r/sizes=["'](\d+)x\d+["']/i, tag) do
+                [_, n] -> String.to_integer(n)
+                _ -> 0
+              end
+
+            {rel, href, size}
+          end)
+          |> Enum.filter(fn {rel, href, _} ->
+            is_binary(href) and href != "" and String.contains?(rel, "icon")
+          end)
+
+        case tags do
+          [] ->
+            nil
+
+          _ ->
+            {_rel, href, _size} =
+              Enum.max_by(tags, fn {rel, href, size} ->
+                kind =
+                  cond do
+                    String.contains?(rel, "apple-touch-icon") -> 2
+                    String.ends_with?(String.downcase(href), ".svg") -> 1
+                    true -> 0
+                  end
+
+                {kind, size}
+              end)
+
+            try do
+              base
+              |> Kernel.<>("/")
+              |> URI.merge(href)
+              |> to_string()
+              |> normalize_image_url()
+            rescue
+              _ -> nil
+            end
+        end
+
+      _ ->
+        nil
+    end
+  end
+
+  defp attr(tag, name) do
+    case Regex.run(~r/\b#{name}\s*=\s*["']([^"']*)["']/i, tag) do
+      [_, value] -> value
+      _ -> nil
+    end
+  end
+
+  defp normalize_avatar(url) when is_binary(url) do
+    url = normalize_image_url(url)
+    if url, do: Regex.replace(~r/=s\d+/, url, "=s176"), else: nil
+  end
+
+  defp normalize_avatar(_), do: nil
 
   defp parse_item(node) do
     title = node |> SweetXml.xpath(~x"title/text()"s) |> clean()

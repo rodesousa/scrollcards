@@ -13,7 +13,7 @@ defmodule Scrollcards.Workers.FetchFlux do
     pastille = Repo.get!(Pastille, pastille_id)
 
     case Flux.fetch(pastille.url) do
-      {:ok, %{title: feed_title, items: items}} ->
+      {:ok, %{title: feed_title, items: items, image: feed_image}} ->
         existing =
           from(c in Contenu,
             where: c.pastille_id == ^pastille.id and not is_nil(c.source_url),
@@ -47,7 +47,14 @@ defmodule Scrollcards.Workers.FetchFlux do
         end)
 
         name = if(feed_title in [nil, ""], do: pastille.name, else: feed_title)
-        {:ok, _} = Content.update_pastille(pastille, %{name: name, status: "prete"})
+
+        avatar =
+          feed_image || Flux.youtube_channel_avatar(pastille.url) || Flux.favicon(pastille.url) ||
+            pastille.avatar_url
+
+        {:ok, _} =
+          Content.update_pastille(pastille, %{name: name, status: "prete", avatar_url: avatar})
+
         broadcast(pastille.user_id, pastille.id)
         :ok
 

@@ -755,13 +755,19 @@ defmodule ScrollcardsWeb.HomeLive do
           title={p.name}
         >
           <span class={[
-            "flex size-14 items-center justify-center rounded-full text-base font-semibold transition",
+            "flex size-14 items-center justify-center overflow-hidden rounded-full text-base font-semibold transition",
             if(@selected && @selected.id == p.id,
               do: "bg-emerald-400 text-zinc-950 ring-4 ring-emerald-400/20",
               else: "border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10"
             )
           ]}>
-            {initial(p.name)}
+            <img
+              :if={p.avatar_url}
+              src={p.avatar_url}
+              alt=""
+              class="size-full object-cover"
+            />
+            <span :if={is_nil(p.avatar_url)}>{initial(p.name)}</span>
           </span>
           <span class={[
             "w-16 truncate text-center text-[11px]",
