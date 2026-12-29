@@ -5,6 +5,8 @@ defmodule Scrollcards.Flux do
 
   @spec fetch(String.t()) :: {:ok, %{title: String.t(), items: [map()]}} | {:error, term()}
   def fetch(url) when is_binary(url) do
+    url = Regex.replace(~r{([^:])//+}, url, "\\1/")
+
     case Req.get(url, decode_body: false, retry: false, receive_timeout: 15_000) do
       {:ok, %Req.Response{status: 200, body: body}} ->
         parse(body)

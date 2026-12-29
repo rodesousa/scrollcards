@@ -59,10 +59,22 @@ defmodule Scrollcards.Workers.FetchFlux do
         :ok
 
       {:error, reason} ->
-        {:ok, _} = Content.update_pastille(pastille, %{status: "erreur"})
-        broadcast(pastille.user_id, pastille.id)
-        {:cancel, inspect(reason)}
+        if has_contenus?(pastille.id) do
+          # Le flux a déjà des contenus : une erreur passagère de refresh
+          # (503, timeout…) ne doit pas casser la pastille. On garde son
+          # statut et on laisse Oban retenter.
+          broadcast(pastille.user_id, pastille.id)
+          {:error, inspect(reason)}
+        else
+          {:ok, _} = Content.update_pastille(pastille, %{status: "erreur"})
+          broadcast(pastille.user_id, pastille.id)
+          {:cancel, inspect(reason)}
+        end
     end
+  end
+
+  defp has_contenus?(pastille_id) do
+    Repo.exists?(from(c in Contenu, where: c.pastille_id == ^pastille_id))
   end
 
   defp broadcast(user_id, pastille_id) do
