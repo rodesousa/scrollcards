@@ -14,6 +14,12 @@ defmodule Scrollcards.Accounts do
     Repo.get_by(User, email: String.downcase(email))
   end
 
+  def update_user_avatar(%User{} = user, avatar_url) do
+    user
+    |> User.changeset(%{avatar_url: avatar_url})
+    |> Repo.update()
+  end
+
   def authenticate(email, password) when is_binary(email) and is_binary(password) do
     user = get_user_by_email(email)
 

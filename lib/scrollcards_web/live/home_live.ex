@@ -22,6 +22,7 @@ defmodule ScrollcardsWeb.HomeLive do
         max_entries: 1,
         max_file_size: 20_000_000
       )
+      |> assign(:user_menu_open, false)
       |> assign(:menu_open, false)
       |> assign(:modal, nil)
       |> assign(:cible, nil)
@@ -154,6 +155,24 @@ defmodule ScrollcardsWeb.HomeLive do
        |> load_pastilles()}
     else
       _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("toggle_user_menu", _params, socket) do
+    {:noreply, update(socket, :user_menu_open, &(!&1))}
+  end
+
+  def handle_event("close_user_menu", _params, socket) do
+    {:noreply, assign(socket, :user_menu_open, false)}
+  end
+
+  def handle_event("random_user_avatar", _params, socket) do
+    case Scrollcards.Accounts.update_user_avatar(
+           socket.assigns.current_user,
+           Scrollcards.Avatar.random()
+         ) do
+      {:ok, user} -> {:noreply, assign(socket, :current_user, user)}
+      {:error, _} -> {:noreply, socket}
     end
   end
 
@@ -745,7 +764,7 @@ defmodule ScrollcardsWeb.HomeLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_user}>
+    <Layouts.app flash={@flash} current_scope={@current_user} user_menu_open={@user_menu_open}>
       <%!-- Barre des pastilles --%>
       <div id="pastille-bar" class="flex items-start gap-4 overflow-x-auto px-1 pt-1 pb-4">
         <button

@@ -41,6 +41,28 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     assert src1 != src2
   end
 
+  test "le menu compte s'ouvre au clic, affiche l'email et change l'avatar", %{conn: conn} do
+    user = user()
+    conn = login(conn, user)
+    {:ok, view, html} = live(conn, ~p"/")
+
+    assert html =~ "user-menu-btn"
+    refute has_element?(view, "#user-menu")
+
+    view |> element("#user-menu-btn") |> render_click()
+    assert has_element?(view, "#user-menu")
+    assert view |> element("#user-menu") |> render() =~ user.email
+    assert has_element?(view, "#user-logout")
+
+    src1 = view |> element("#user-menu img") |> render() |> src_from_html()
+    view |> element("#user-avatar-random") |> render_click()
+    src2 = view |> element("#user-menu img") |> render() |> src_from_html()
+
+    assert src2 != src1
+    assert has_element?(view, "#user-menu")
+    assert Scrollcards.Accounts.get_user(user.id).avatar_url == src2
+  end
+
   test "les réglages d'une pastille flux n'affichent pas le choix d'avatar", %{conn: conn} do
     user = user()
 

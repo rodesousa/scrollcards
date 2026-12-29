@@ -6,13 +6,14 @@ defmodule Scrollcards.Accounts.User do
     field :email, :string
     field :hashed_password, :string, redact: true
     field :password, :string, virtual: true, redact: true
+    field :avatar_url, :string
     has_many :pastilles, Scrollcards.Content.Pastille
     timestamps(type: :utc_datetime_usec)
   end
 
   def changeset(user, attrs) do
     user
-    |> cast(attrs, [:email])
+    |> cast(attrs, [:email, :avatar_url])
     |> validate_required([:email])
     |> validate_format(:email, ~r/^[^\s]+@[^\s]+$/, message: "adresse invalide")
     |> update_change(:email, &String.downcase/1)
