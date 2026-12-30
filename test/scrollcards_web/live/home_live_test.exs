@@ -167,24 +167,46 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     conn = login(conn, user)
     {:ok, view, _html} = live(conn, ~p"/?pastille=#{pastille.id}")
 
-    view |> element("#fiches-btn") |> render_click()
+    view |> element("#items-btn") |> render_click()
 
-    assert has_element?(view, "#modal-fiches")
-    assert has_element?(view, "#fiche-item-#{f1.id}")
+    assert has_element?(view, "#modal-items")
+    assert has_element?(view, "#item-row-fiche-#{f1.id}")
     assert render(view) =~ "Question deux"
 
     # Les réglages ne listent plus les fiches
-    view |> element("#fiches-x") |> render_click()
+    view |> element("#items-x") |> render_click()
     view |> element("#settings-btn") |> render_click()
-    refute has_element?(view, "#settings-items")
+    refute has_element?(view, "#modal-items")
     view |> element("#settings-x") |> render_click()
 
-    view |> element("#fiches-btn") |> render_click()
-    view |> element("#supprimer-fiche-#{f1.id}") |> render_click()
+    view |> element("#items-btn") |> render_click()
+    view |> element("#supprimer-item-fiche-#{f1.id}") |> render_click()
 
-    refute has_element?(view, "#fiche-item-#{f1.id}")
+    refute has_element?(view, "#item-row-fiche-#{f1.id}")
     assert render(view) =~ "Question deux"
     assert Content.fiches_count(pastille.id) == 1
+  end
+
+  test "le compteur de contenus ouvre la liste des contenus avec suppression", %{conn: conn} do
+    user = user()
+
+    {:ok, pastille} =
+      Content.create_pastille(user, %{kind: "contenu", status: "prete", name: "Contenus test"})
+
+    {:ok, c1} =
+      Content.create_contenu(pastille, %{title: "Titre un", body: "Texte un", position: 0})
+
+    conn = login(conn, user)
+    {:ok, view, _html} = live(conn, ~p"/?pastille=#{pastille.id}")
+
+    view |> element("#items-btn") |> render_click()
+    assert has_element?(view, "#modal-items")
+    assert has_element?(view, "#item-row-contenu-#{c1.id}")
+    assert render(view) =~ "Titre un"
+
+    view |> element("#supprimer-item-contenu-#{c1.id}") |> render_click()
+    refute has_element?(view, "#item-row-contenu-#{c1.id}")
+    assert Content.count_contenus(pastille.id) == 0
   end
 
   test "le lien saisi à la création d'un contenu est transmis au job", %{conn: conn} do

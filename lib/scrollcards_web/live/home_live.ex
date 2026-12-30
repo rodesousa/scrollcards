@@ -34,7 +34,7 @@ defmodule ScrollcardsWeb.HomeLive do
       |> assign(:due_count, 0)
       |> assign(:pending_count, 0)
       |> assign(:total_fiches, 0)
-      |> assign(:fiches_list, [])
+      |> assign(:items_list, nil)
       |> assign(:settings, nil)
       |> assign(:form_more, more_form())
       |> assign(:more_has_docs, false)
@@ -182,10 +182,10 @@ defmodule ScrollcardsWeb.HomeLive do
     end
   end
 
-  def handle_event("open_fiches", _params, socket) do
+  def handle_event("open_items", _params, socket) do
     case socket.assigns.selected do
-      %Content.Pastille{kind: "fiches"} = pastille ->
-        {:noreply, assign(socket, modal: :fiches, fiches_list: Content.list_fiches(pastille.id))}
+      %Content.Pastille{} = pastille ->
+        {:noreply, assign(socket, modal: :items, items_list: build_items(pastille))}
 
       _ ->
         {:noreply, socket}
@@ -306,8 +306,14 @@ defmodule ScrollcardsWeb.HomeLive do
         :settings ->
           assign(socket, :settings, build_settings(socket.assigns.selected))
 
-        :fiches ->
-          assign(socket, :fiches_list, Content.list_fiches(socket.assigns.selected.id))
+        :items ->
+          case socket.assigns.selected do
+            %Content.Pastille{} = pastille ->
+              assign(socket, :items_list, build_items(pastille))
+
+            _ ->
+              socket
+          end
 
         _ ->
           socket
@@ -678,6 +684,28 @@ defmodule ScrollcardsWeb.HomeLive do
 
   defp pastille_has_documents?(_), do: false
 
+  defp build_items(%Content.Pastille{id: id, kind: "fiches"}) do
+    rows =
+      id
+      |> Content.list_fiches()
+      |> Enum.map(fn f ->
+        %{kind: "fiche", id: f.id, title: f.question, sub: f.reponse, source_url: nil}
+      end)
+
+    %{title: "Fiches", empty: "Aucune fiche.", rows: rows}
+  end
+
+  defp build_items(%Content.Pastille{id: id}) do
+    rows =
+      id
+      |> Content.list_contenus()
+      |> Enum.map(fn c ->
+        %{kind: "contenu", id: c.id, title: c.title, sub: nil, source_url: c.source_url}
+      end)
+
+    %{title: "Contenus", empty: "Aucun contenu.", rows: rows}
+  end
+
   defp build_settings(%Content.Pastille{} = pastille) do
     job = Content.latest_job(pastille.id)
     prompt_job = Content.original_job(pastille.id) || job
@@ -968,17 +996,17 @@ defmodule ScrollcardsWeb.HomeLive do
           class="mx-auto mb-3 flex w-full max-w-[68rem] items-center justify-between gap-2 px-1 text-xs text-zinc-500"
         >
           <span id="items-count" class="truncate">
-            <%= if @selected.kind == "fiches" do %>
-              <button
-                id="fiches-btn"
-                phx-click="open_fiches"
-                class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-emerald-300"
-              >
+            <button
+              id="items-btn"
+              phx-click="open_items"
+              class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-emerald-300"
+            >
+              <%= if @selected.kind == "fiches" do %>
                 {@total_fiches} fiche(s)
-              </button>
-            <% else %>
-              {@contenus_total} contenu(s)
-            <% end %>
+              <% else %>
+                {@contenus_total} contenu(s)
+              <% end %>
+            </button>
           </span>
 
           <div class="flex shrink-0 items-center gap-1">
@@ -1788,21 +1816,45 @@ defmodule ScrollcardsWeb.HomeLive do
                 </dd>
               </div>
             </dl>
+          </div>
+        </div>
+      <% end %>
 
-            <div
-              :if={@selected && @selected.kind != "fiches"}
-              class="mt-5 border-t border-white/10 pt-4"
-            >
-              <p class="mb-2 text-[11px] tracking-widest text-zinc-500 uppercase">
-                Titres ({length(@settings.items)})
-              </p>
-              <ul id="settings-items" class="max-h-64 space-y-1 overflow-y-auto">
-                <li
-                  :for={item <- @settings.items}
-                  id={"item-#{item.kind}-#{item.id}"}
-                  class="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm text-zinc-300 hover:bg-white/5"
-                >
-                  <span class="min-w-0 flex-1 truncate">
+      <%!-- Modal : toutes les fiches / tous les contenus de la pastille --%>
+      <%= if @modal == :items and @items_list do %>
+        <div
+          id="modal-items"
+          class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 backdrop-blur-sm sm:items-center"
+        >
+          <div
+            phx-click-away="close_modal"
+            class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl"
+          >
+            <div class="mb-4 flex items-center justify-between">
+              <h2 class="text-base font-semibold text-zinc-100">
+                {@items_list.title} ({length(@items_list.rows)})
+              </h2>
+              <button
+                id="items-x"
+                phx-click="close_modal"
+                class="rounded-full p-1.5 text-zinc-500 transition hover:bg-white/10 hover:text-zinc-200"
+              >
+                <.icon name="hero-x-mark" class="size-5" />
+              </button>
+            </div>
+
+            <p :if={@items_list.rows == []} class="text-sm text-zinc-500">
+              {@items_list.empty}
+            </p>
+
+            <ul id="items-list" class="max-h-80 space-y-1 overflow-y-auto">
+              <li
+                :for={item <- @items_list.rows}
+                id={"item-row-#{item.kind}-#{item.id}"}
+                class="flex items-start justify-between gap-2 rounded-lg px-2 py-1.5 text-sm text-zinc-300 hover:bg-white/5"
+              >
+                <div class="min-w-0 flex-1">
+                  <p class="break-words">
                     {item.title}
                     <a
                       :if={item.source_url}
@@ -1813,71 +1865,20 @@ defmodule ScrollcardsWeb.HomeLive do
                     >
                       source
                     </a>
-                  </span>
-                  <button
-                    type="button"
-                    id={"delete-item-#{item.kind}-#{item.id}"}
-                    phx-click="delete_item"
-                    phx-value-kind={item.kind}
-                    phx-value-id={item.id}
-                    class="shrink-0 rounded-md p-1 text-zinc-500 transition hover:bg-white/10 hover:text-rose-300"
-                    aria-label="Supprimer"
-                  >
-                    <.icon name="hero-x-mark" class="size-4" />
-                  </button>
-                </li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      <% end %>
-
-      <%!-- Modal : toutes les fiches --%>
-      <%= if @modal == :fiches do %>
-        <div
-          id="modal-fiches"
-          class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 backdrop-blur-sm sm:items-center"
-        >
-          <div
-            phx-click-away="close_modal"
-            class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl"
-          >
-            <div class="mb-4 flex items-center justify-between">
-              <h2 class="text-base font-semibold text-zinc-100">
-                Fiches ({length(@fiches_list)})
-              </h2>
-              <button
-                id="fiches-x"
-                phx-click="close_modal"
-                class="rounded-full p-1.5 text-zinc-500 transition hover:bg-white/10 hover:text-zinc-200"
-              >
-                <.icon name="hero-x-mark" class="size-5" />
-              </button>
-            </div>
-
-            <p :if={@fiches_list == []} class="text-sm text-zinc-500">Aucune fiche.</p>
-
-            <ul id="fiches-list" class="max-h-80 space-y-1 overflow-y-auto">
-              <li
-                :for={f <- @fiches_list}
-                id={"fiche-item-#{f.id}"}
-                class="flex items-start justify-between gap-2 rounded-lg px-2 py-1.5 text-sm text-zinc-300 hover:bg-white/5"
-              >
-                <div class="min-w-0 flex-1">
-                  <p class="break-words">{f.question}</p>
+                  </p>
                   <p
-                    :if={f.reponse not in [nil, ""]}
+                    :if={item.sub not in [nil, ""]}
                     class="mt-0.5 line-clamp-2 text-xs text-zinc-500"
                   >
-                    {f.reponse}
+                    {item.sub}
                   </p>
                 </div>
                 <button
                   type="button"
-                  id={"supprimer-fiche-#{f.id}"}
+                  id={"supprimer-item-#{item.kind}-#{item.id}"}
                   phx-click="delete_item"
-                  phx-value-kind="fiche"
-                  phx-value-id={f.id}
+                  phx-value-kind={item.kind}
+                  phx-value-id={item.id}
                   class="shrink-0 rounded-md p-1 text-zinc-500 transition hover:bg-white/10 hover:text-rose-300"
                   aria-label="Supprimer"
                 >
