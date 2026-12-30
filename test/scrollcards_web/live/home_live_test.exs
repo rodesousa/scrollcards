@@ -401,6 +401,29 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     refute has_element?(view, "#pastille-#{p1.id}")
   end
 
+  test "sur PC le bouton + n'apparaît que pour ajouter une fiche en mode question", %{conn: conn} do
+    user = user()
+
+    {:ok, contenu_p} =
+      Content.create_pastille(user, %{kind: "contenu", status: "prete", name: "Contenu"})
+
+    {:ok, fiches_p} =
+      Content.create_pastille(user, %{kind: "fiches", status: "prete", name: "Questions"})
+
+    conn = login(conn, user)
+
+    {:ok, view, _html} = live(conn, ~p"/?pastille=#{contenu_p.id}")
+    render_hook(view, "viewport", %{"desktop" => true})
+    refute has_element?(view, "#desktop-add-btn")
+    refute has_element?(view, "#new-fiche-btn")
+
+    view |> element("#pastille-#{fiches_p.id}") |> render_click()
+    assert has_element?(view, "#new-fiche-btn")
+    refute has_element?(view, "#desktop-add-btn")
+    view |> element("#new-fiche-btn") |> render_click()
+    assert has_element?(view, "#modal-fiche-manuelle")
+  end
+
   test "le lien saisi à la création d'un contenu est transmis au job", %{conn: conn} do
     user = user()
     conn = login(conn, user)

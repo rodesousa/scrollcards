@@ -1527,12 +1527,13 @@ defmodule ScrollcardsWeb.HomeLive do
                   <.icon name="hero-list-bullet" class="size-5" />
                 </button>
                 <button
-                  id="desktop-add-btn"
+                  :if={@selected && @selected.kind == "fiches"}
+                  id="new-fiche-btn"
                   type="button"
-                  phx-click="menu"
-                  class="flex size-9 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/5 hover:text-zinc-100"
-                  title="Ajouter une source"
-                  aria-label="Ajouter une source"
+                  phx-click="open_new_fiche"
+                  class="flex size-9 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/5 hover:text-emerald-300"
+                  title="Ajouter une fiche"
+                  aria-label="Ajouter une fiche"
                 >
                   <.icon name="hero-plus" class="size-5" />
                 </button>
