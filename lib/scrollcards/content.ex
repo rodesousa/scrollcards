@@ -110,6 +110,14 @@ defmodule Scrollcards.Content do
     |> Repo.one()
   end
 
+  def min_position_contenu(pastille_id) do
+    from(c in Contenu,
+      where: c.pastille_id == ^pastille_id,
+      select: coalesce(min(c.position), 0)
+    )
+    |> Repo.one()
+  end
+
   def list_contenus(pastille_id, opts \\ []) do
     from(c in Contenu,
       where: c.pastille_id == ^pastille_id,

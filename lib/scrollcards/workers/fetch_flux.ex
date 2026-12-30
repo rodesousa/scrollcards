@@ -22,8 +22,6 @@ defmodule Scrollcards.Workers.FetchFlux do
           |> Repo.all()
           |> MapSet.new()
 
-        base = Content.max_position_contenu(pastille.id)
-
         new_items =
           items
           # les plus récents d'abord quand le flux donne une date, sinon l'ordre du flux
@@ -31,6 +29,9 @@ defmodule Scrollcards.Workers.FetchFlux do
           |> Enum.uniq_by(&(&1.link || &1.title))
           |> Enum.reject(fn item -> item.link != nil and MapSet.member?(existing, item.link) end)
           |> Enum.take(30)
+
+        # Les nouveaux articles passent devant les anciens (du plus récent au plus vieux).
+        base = Content.min_position_contenu(pastille.id) - length(new_items)
 
         new_items
         |> Enum.with_index(base)

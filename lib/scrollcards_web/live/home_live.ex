@@ -1092,7 +1092,6 @@ defmodule ScrollcardsWeb.HomeLive do
   attr :fig_pending, :any, required: true
   attr :search_states, :map, default: %{}
   attr :provenances, :map, default: %{}
-  attr :focus, :boolean, default: false
   attr :desktop, :boolean, default: false
 
   defp contenu_card(assigns) do
@@ -1104,13 +1103,6 @@ defmodule ScrollcardsWeb.HomeLive do
       data-kind="contenu"
       class="rounded-3xl border border-white/10 bg-white/[0.03] p-5 lg:p-6"
     >
-      <div
-        :if={@focus}
-        id={"contenu-focus-#{@c.id}"}
-        phx-hook="ScrollIntoView"
-        class="scroll-mt-24"
-      >
-      </div>
       <h2 class="text-base leading-snug font-semibold text-zinc-100 lg:text-lg">
         {@c.title}
       </h2>
@@ -1848,7 +1840,6 @@ defmodule ScrollcardsWeb.HomeLive do
                       fig_pending={@contenu_fig_pending}
                       search_states={@search_states}
                       provenances={@provenances}
-                      focus={@focus_contenu != nil and @focus_contenu.id == c.id}
                       desktop={true}
                     />
                   <% end %>
@@ -1867,7 +1858,6 @@ defmodule ScrollcardsWeb.HomeLive do
                     fig_pending={@contenu_fig_pending}
                     search_states={@search_states}
                     provenances={@provenances}
-                    focus={@focus_contenu != nil and @focus_contenu.id == c.id}
                   />
 
                   <div

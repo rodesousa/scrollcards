@@ -85,20 +85,25 @@ defmodule Scrollcards.Workers.Plan do
   ## Création des éléments
 
   defp create_contenus(pastille, contenus, inputs, existing, docs) do
-    base = base_position(pastille.id, "contenu")
     source_id = parse_contenu_id(inputs["source_contenu_id"])
 
-    contenus
-    |> Enum.map(fn item ->
-      %{
-        title: String.trim(to_string(item[:title] || item["title"])),
-        source: item[:source] || item["source"]
-      }
-    end)
-    |> Enum.reject(&(&1.title == ""))
-    |> Enum.reject(&(String.downcase(&1.title) in existing))
-    |> Enum.uniq_by(&String.downcase(&1.title))
-    |> Enum.take(if(inputs["single"] == true, do: 1, else: GenerationQueue.max_items()))
+    items =
+      contenus
+      |> Enum.map(fn item ->
+        %{
+          title: String.trim(to_string(item[:title] || item["title"])),
+          source: item[:source] || item["source"]
+        }
+      end)
+      |> Enum.reject(&(&1.title == ""))
+      |> Enum.reject(&(String.downcase(&1.title) in existing))
+      |> Enum.uniq_by(&String.downcase(&1.title))
+      |> Enum.take(if(inputs["single"] == true, do: 1, else: GenerationQueue.max_items()))
+
+    # Les nouveaux contenus sont placés avant les anciens (affichage du plus récent au plus vieux).
+    base = Content.min_position_contenu(pastille.id) - length(items)
+
+    items
     |> Enum.with_index(base)
     |> Enum.map(fn {item, i} ->
       title = if source_id, do: "Recherche associé: " <> item.title, else: item.title

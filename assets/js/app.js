@@ -114,11 +114,6 @@ const Hooks = {
       this.el.removeEventListener("click", this.onClick)
     }
   },
-  ScrollIntoView: {
-    mounted() {
-      this.el.scrollIntoView({behavior: "smooth", block: "start"})
-    }
-  },
   // Signale au serveur que la carte est visible depuis ~1 s (génération à la demande),
   // et prévient quand elle quitte l'écran (annulation du job encore en attente).
   Need: {
