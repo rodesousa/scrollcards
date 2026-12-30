@@ -35,6 +35,9 @@ defmodule ScrollcardsWeb.HomeLive do
       |> assign(:pending_count, 0)
       |> assign(:total_fiches, 0)
       |> assign(:items_list, nil)
+      |> assign(:desktop, false)
+      |> assign(:card_index, 0)
+      |> assign(:source_query, "")
       |> assign(:settings, nil)
       |> assign(:form_more, more_form())
       |> assign(:more_has_docs, false)
@@ -99,6 +102,27 @@ defmodule ScrollcardsWeb.HomeLive do
 
   def handle_event("select", %{"id" => id}, socket) do
     {:noreply, push_patch(socket, to: ~p"/?pastille=#{parse_id(id)}")}
+  end
+
+  def handle_event("viewport", %{"desktop" => desktop}, socket) when is_boolean(desktop) do
+    if desktop == socket.assigns.desktop do
+      {:noreply, socket}
+    else
+      {:noreply, socket |> assign(:desktop, desktop) |> load_selected()}
+    end
+  end
+
+  def handle_event("search_sources", %{"q" => query}, socket) do
+    {:noreply, assign(socket, :source_query, to_string(query))}
+  end
+
+  def handle_event("card_prev", _params, socket) do
+    {:noreply, assign(socket, :card_index, max(socket.assigns.card_index - 1, 0))}
+  end
+
+  def handle_event("card_next", _params, socket) do
+    max_index = max(socket.assigns.contenus_total - 1, 0)
+    {:noreply, assign(socket, :card_index, min(socket.assigns.card_index + 1, max_index))}
   end
 
   def handle_event("validate", _params, socket) do
@@ -658,8 +682,25 @@ defmodule ScrollcardsWeb.HomeLive do
     socket
     |> assign(:selected, %{id: id})
     |> assign(:contenu_playing, MapSet.new())
+    |> assign(:card_index, 0)
     |> assign(:contenus_limit, @contenus_page_size)
     |> load_selected()
+  end
+
+  defp current_contenu(contenus, index) when is_list(contenus) and is_integer(index) do
+    Enum.at(contenus, index)
+  end
+
+  defp current_contenu(_, _), do: nil
+
+  defp filtered_pastilles(pastilles, query) do
+    q = query |> to_string() |> String.trim() |> String.downcase()
+
+    if q == "" do
+      pastilles
+    else
+      Enum.filter(pastilles, &String.contains?(String.downcase(&1.name || ""), q))
+    end
   end
 
   defp load_selected(socket) do
@@ -673,16 +714,32 @@ defmodule ScrollcardsWeb.HomeLive do
         pastille = Content.get_pastille!(user_id, id)
         contenus_total = if pastille.kind != "fiches", do: Content.count_contenus(id), else: 0
 
+        limit =
+          if socket.assigns.desktop and pastille.kind != "fiches" do
+            max(contenus_total, 1)
+          else
+            socket.assigns.contenus_limit
+          end
+
         contenus =
           if pastille.kind != "fiches" do
-            Content.list_contenus(id, limit: socket.assigns.contenus_limit, offset: 0)
+            Content.list_contenus(id, limit: limit, offset: 0)
           else
             []
+          end
+
+        card_index =
+          if pastille.kind == "fiches" do
+            0
+          else
+            min(socket.assigns.card_index, max(contenus_total - 1, 0))
           end
 
         socket
         |> assign(:selected, pastille)
         |> assign(:contenus_total, contenus_total)
+        |> assign(:contenus_limit, limit)
+        |> assign(:card_index, card_index)
         |> assign(:contenus, contenus)
         |> assign(:due_count, if(pastille.kind == "fiches", do: Content.due_count(id), else: 0))
         |> assign(
@@ -977,61 +1034,758 @@ defmodule ScrollcardsWeb.HomeLive do
     """
   end
 
+  attr :c, :any, required: true
+  attr :playing, :any, required: true
+  attr :tabs, :map, required: true
+  attr :fig_pending, :any, required: true
+  attr :desktop, :boolean, default: false
+
+  defp contenu_card(assigns) do
+    ~H"""
+    <article
+      id={"contenu-#{@c.id}"}
+      phx-hook="Need"
+      data-id={@c.id}
+      data-kind="contenu"
+      class="rounded-3xl border border-white/10 bg-white/[0.03] p-5 lg:p-6"
+    >
+      <h2 class="text-base leading-snug font-semibold text-zinc-100 lg:text-lg">
+        {@c.title}
+      </h2>
+
+      <%= if contenu_youtube?(@c) do %>
+        <div
+          id={"contenu-youtube-#{@c.id}"}
+          class="mt-3 aspect-video max-h-[500px] w-full overflow-hidden rounded-2xl border border-white/10 bg-black"
+        >
+          <%= if MapSet.member?(@playing, @c.id) do %>
+            <iframe
+              id={"contenu-youtube-player-#{@c.id}"}
+              src={"https://www.youtube-nocookie.com/embed/#{youtube_video_id(@c.source_url)}?autoplay=1&rel=0"}
+              title={@c.title}
+              class="h-full w-full"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              referrerpolicy="strict-origin-when-cross-origin"
+              allowfullscreen
+            ></iframe>
+          <% else %>
+            <button
+              type="button"
+              id={"contenu-youtube-play-#{@c.id}"}
+              phx-click="play_youtube"
+              phx-value-id={@c.id}
+              class="group relative block h-full w-full"
+              aria-label="Lire la vidéo"
+            >
+              <img
+                id={"contenu-image-#{@c.id}"}
+                src={contenu_image_url(@c)}
+                alt=""
+                loading="lazy"
+                referrerpolicy="no-referrer"
+                class={[
+                  "h-full w-full transition duration-300 group-hover:scale-[1.02]",
+                  if(contenu_youtube_shorts?(@c), do: "object-contain", else: "object-cover")
+                ]}
+              />
+              <span class="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <span class="flex size-14 items-center justify-center rounded-full bg-black/60 shadow-lg backdrop-blur-sm transition group-hover:bg-red-600/85">
+                  <.icon name="hero-play-solid" class="size-7 translate-x-0.5 text-white" />
+                </span>
+              </span>
+            </button>
+          <% end %>
+        </div>
+      <% else %>
+        <div class="mt-3 flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
+          <div class="min-w-0 flex-1">
+            <%= if @c.status == "prete" do %>
+              <div id={"contenu-tabs-#{@c.id}"} class="flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  id={"contenu-tab-texte-#{@c.id}"}
+                  phx-click="contenu_tab"
+                  phx-value-id={@c.id}
+                  phx-value-tab="texte"
+                  class={[
+                    "rounded-full px-3 py-1 text-[11px] font-medium transition",
+                    contenu_tab(@tabs, @c.id) == "texte" && "bg-white text-zinc-900",
+                    contenu_tab(@tabs, @c.id) != "texte" &&
+                      "border border-white/10 text-zinc-400 hover:text-zinc-200"
+                  ]}
+                >
+                  Texte
+                </button>
+                <button
+                  type="button"
+                  id={"contenu-tab-dessin-#{@c.id}"}
+                  phx-click="contenu_tab"
+                  phx-value-id={@c.id}
+                  phx-value-tab="dessin"
+                  class={[
+                    "rounded-full px-3 py-1 text-[11px] font-medium transition",
+                    contenu_tab(@tabs, @c.id) == "dessin" && "bg-white text-zinc-900",
+                    contenu_tab(@tabs, @c.id) != "dessin" &&
+                      "border border-white/10 text-zinc-400 hover:text-zinc-200"
+                  ]}
+                >
+                  Dessin
+                </button>
+              </div>
+            <% end %>
+
+            <%= if contenu_tab(@tabs, @c.id) == "dessin" and @c.status == "prete" do %>
+              <div
+                id={"contenu-figure-box-#{@c.id}"}
+                class="mt-3 h-[58vh] max-h-[500px] min-h-[320px] overflow-hidden rounded-xl bg-zinc-950/40"
+              >
+                <%= cond do %>
+                  <% contenu_figure_url(@c) -> %>
+                    <img
+                      id={"contenu-figure-img-#{@c.id}"}
+                      src={contenu_figure_url(@c)}
+                      alt="Schéma explicatif"
+                      class="block h-full w-full object-contain"
+                    />
+                  <% MapSet.member?(@fig_pending, @c.id) -> %>
+                    <p
+                      id={"contenu-figure-pending-#{@c.id}"}
+                      class="flex h-full items-center justify-center text-xs text-zinc-500"
+                    >
+                      Dessin en cours…
+                    </p>
+                  <% true -> %>
+                    <button
+                      type="button"
+                      id={"contenu-figure-generate-#{@c.id}"}
+                      phx-click="generate_contenu_figure"
+                      phx-value-id={@c.id}
+                      class="flex h-full w-full items-center justify-center gap-2 text-sm font-medium text-zinc-300 transition hover:bg-white/[0.03] hover:text-emerald-300"
+                    >
+                      Générer le dessin
+                    </button>
+                <% end %>
+              </div>
+            <% else %>
+              <div class="mt-3 h-[58vh] max-h-[500px] min-h-[320px] overflow-y-auto pr-1">
+                <%= if @c.status == "en_cours" do %>
+                  <div class="space-y-2" aria-hidden="true">
+                    <div class="h-3 w-full animate-pulse rounded bg-white/5"></div>
+                    <div class="h-3 w-11/12 animate-pulse rounded bg-white/5"></div>
+                    <div class="h-3 w-9/12 animate-pulse rounded bg-white/5"></div>
+                  </div>
+                <% else %>
+                  <p class="text-[15px] leading-relaxed whitespace-pre-line text-zinc-400">
+                    {@c.body}
+                  </p>
+                <% end %>
+              </div>
+            <% end %>
+          </div>
+
+          <a
+            :if={@c.image_url}
+            id={"contenu-image-link-#{@c.id}"}
+            href={@c.source_url || "#"}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="order-first block shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-zinc-950/40 lg:order-none lg:w-72 xl:w-80"
+          >
+            <img
+              id={"contenu-image-#{@c.id}"}
+              src={contenu_image_url(@c)}
+              alt=""
+              loading="lazy"
+              referrerpolicy="no-referrer"
+              class="aspect-video w-full object-cover transition duration-300 hover:scale-[1.03]"
+            />
+          </a>
+        </div>
+      <% end %>
+
+      <div class="mt-5 flex items-center justify-between gap-2">
+        <a
+          :if={@c.source_url}
+          href={@c.source_url}
+          target="_blank"
+          rel="noopener"
+          class="text-xs text-zinc-500 underline underline-offset-2 transition hover:text-zinc-300"
+        >
+          source ↗
+        </a>
+        <div class="ml-auto flex items-center gap-2">
+          <%= if @desktop do %>
+            <button
+              :if={@c.status == "prete"}
+              id={"apprendre-ca-#{@c.id}"}
+              phx-click="apprendre_ca"
+              phx-value-id={@c.id}
+              class="rounded-2xl bg-emerald-400 px-6 py-3 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300"
+            >
+              Apprendre ça
+            </button>
+            <details class="relative" id={"card-menu-#{@c.id}"}>
+              <summary
+                class="flex size-9 cursor-pointer list-none items-center justify-center rounded-full border border-white/10 bg-white/5 text-zinc-300 transition hover:bg-white/10"
+                aria-label="Actions"
+              >
+                <.icon name="hero-ellipsis-horizontal" class="size-5" />
+              </summary>
+              <div class="absolute right-0 bottom-11 z-10 w-48 rounded-2xl border border-white/10 bg-zinc-900 p-1.5 shadow-xl">
+                <button
+                  :if={@c.status == "prete"}
+                  type="button"
+                  id={"chercher-internet-#{@c.id}"}
+                  phx-click="chercher_internet"
+                  phx-value-id={@c.id}
+                  class="block w-full rounded-xl px-3 py-2 text-left text-xs text-zinc-200 transition hover:bg-white/5"
+                >
+                  Chercher sur internet
+                </button>
+                <button
+                  type="button"
+                  id={"supprimer-contenu-#{@c.id}"}
+                  phx-click="delete_item"
+                  phx-value-kind="contenu"
+                  phx-value-id={@c.id}
+                  class="block w-full rounded-xl px-3 py-2 text-left text-xs text-rose-300 transition hover:bg-white/5"
+                >
+                  Supprimer
+                </button>
+              </div>
+            </details>
+          <% else %>
+            <button
+              type="button"
+              id={"supprimer-contenu-#{@c.id}"}
+              phx-click="delete_item"
+              phx-value-kind="contenu"
+              phx-value-id={@c.id}
+              class="rounded-full px-3 py-1.5 text-xs font-medium text-zinc-500 transition hover:bg-white/5 hover:text-rose-300"
+            >
+              Supprimer
+            </button>
+            <button
+              :if={@c.status == "prete"}
+              id={"chercher-internet-#{@c.id}"}
+              phx-click="chercher_internet"
+              phx-value-id={@c.id}
+              class="rounded-full bg-white/5 px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
+            >
+              Chercher sur internet
+            </button>
+            <button
+              :if={@c.status == "prete"}
+              id={"apprendre-ca-#{@c.id}"}
+              phx-click="apprendre_ca"
+              phx-value-id={@c.id}
+              class="rounded-full bg-white/5 px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
+            >
+              Apprendre ça
+            </button>
+          <% end %>
+        </div>
+      </div>
+    </article>
+    """
+  end
+
   ## Render
 
   @impl true
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_user} user_menu_open={@user_menu_open}>
-      <%!-- Barre des pastilles --%>
-      <div
-        id="pastille-bar"
-        phx-hook="ScrollTop"
-        data-selected={selected_id(@selected)}
-        class="flex items-start gap-4 overflow-x-auto px-1 pt-1 pb-4"
-      >
-        <button
-          id="plus-btn"
-          phx-click="menu"
-          class="flex shrink-0 flex-col items-center gap-1.5"
-          aria-label="Ajouter"
-        >
-          <span class="flex size-14 items-center justify-center rounded-full border border-dashed border-white/25 text-xl text-zinc-400 transition hover:border-emerald-400/60 hover:text-emerald-300">
-            <.icon name="hero-plus" class="size-6" />
-          </span>
-          <span class="w-16 text-center text-[11px] text-transparent" aria-hidden="true">Ajouter</span>
-        </button>
+      <div id="viewport-hook" phx-hook="Viewport" class="hidden"></div>
 
-        <button
-          :for={p <- @pastilles}
-          id={"pastille-#{p.id}"}
-          phx-click="select"
-          phx-value-id={p.id}
-          class="flex shrink-0 flex-col items-center gap-1.5"
-          title={p.name}
-        >
-          <span class={[
-            "flex size-14 items-center justify-center overflow-hidden rounded-full text-base font-semibold transition",
-            if(@selected && @selected.id == p.id,
-              do: "bg-emerald-400 text-zinc-950 ring-4 ring-emerald-400/20",
-              else: "border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10"
-            )
-          ]}>
-            <img
-              :if={p.avatar_url}
-              src={p.avatar_url}
-              alt=""
-              class="size-full object-cover"
+      <div class={[
+        "w-full",
+        if(@desktop, do: "mx-auto flex max-w-[1180px] items-start gap-6", else: "")
+      ]}>
+        <div class={[
+          if(@desktop, do: "sticky top-4 flex w-64 shrink-0 flex-col gap-3", else: "w-full")
+        ]}>
+          <div :if={@desktop} class="flex items-center gap-2 px-1">
+            <span class="size-3 rounded-full bg-emerald-400"></span>
+            <span class="text-sm font-semibold tracking-tight text-zinc-100">Scrollcards</span>
+          </div>
+
+          <form
+            :if={@desktop}
+            id="source-search-form"
+            phx-change="search_sources"
+            phx-submit="search_sources"
+          >
+            <input
+              type="search"
+              id="source-search"
+              name="q"
+              value={@source_query}
+              phx-debounce="150"
+              placeholder="Chercher une source..."
+              class="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400/50 focus:outline-none"
             />
-            <span :if={is_nil(p.avatar_url)}>{initial(p.name)}</span>
-          </span>
-          <span class={[
-            "w-16 truncate text-center text-[11px]",
-            if(@selected && @selected.id == p.id, do: "text-zinc-200", else: "text-zinc-500")
-          ]}>
-            {p.name}
-          </span>
-        </button>
+          </form>
+
+          <div
+            id="pastille-bar"
+            phx-hook="ScrollTop"
+            data-selected={selected_id(@selected)}
+            class={[
+              if(@desktop,
+                do: "flex max-h-[calc(100vh-16rem)] flex-col gap-1 overflow-y-auto pr-1",
+                else: "flex items-start gap-4 overflow-x-auto px-1 pt-1 pb-4"
+              )
+            ]}
+          >
+            <button
+              :if={not @desktop}
+              id="plus-btn"
+              phx-click="menu"
+              class="flex shrink-0 flex-col items-center gap-1.5"
+              aria-label="Ajouter"
+            >
+              <span class="flex size-14 items-center justify-center rounded-full border border-dashed border-white/25 text-xl text-zinc-400 transition hover:border-emerald-400/60 hover:text-emerald-300">
+                <.icon name="hero-plus" class="size-6" />
+              </span>
+              <span class="w-16 text-center text-[11px] text-transparent" aria-hidden="true">
+                Ajouter
+              </span>
+            </button>
+
+            <button
+              :for={p <- filtered_pastilles(@pastilles, @source_query)}
+              id={"pastille-#{p.id}"}
+              phx-click="select"
+              phx-value-id={p.id}
+              class={[
+                if(@desktop,
+                  do:
+                    "flex w-full shrink-0 items-center gap-3 rounded-2xl px-2 py-2 text-left transition",
+                  else: "flex shrink-0 flex-col items-center gap-1.5"
+                ),
+                if((@desktop and @selected) && @selected.id == p.id, do: "bg-white/[0.07]", else: "")
+              ]}
+              title={p.name}
+            >
+              <span class={[
+                "flex shrink-0 items-center justify-center overflow-hidden rounded-full font-semibold transition",
+                if(@desktop, do: "size-9 text-sm", else: "size-14 text-base"),
+                if(@selected && @selected.id == p.id,
+                  do:
+                    if(@desktop,
+                      do: "bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/40",
+                      else: "bg-emerald-400 text-zinc-950 ring-4 ring-emerald-400/20"
+                    ),
+                  else: "border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10"
+                )
+              ]}>
+                <img
+                  :if={p.avatar_url}
+                  src={p.avatar_url}
+                  alt=""
+                  class="size-full object-cover"
+                />
+                <span :if={is_nil(p.avatar_url)}>{initial(p.name)}</span>
+              </span>
+              <span class={[
+                if(@desktop,
+                  do: "min-w-0 flex-1 truncate text-sm",
+                  else: "w-16 truncate text-center text-[11px]"
+                ),
+                if(@selected && @selected.id == p.id, do: "text-zinc-100", else: "text-zinc-500")
+              ]}>
+                {p.name}
+              </span>
+            </button>
+          </div>
+
+          <button
+            :if={@desktop}
+            id="add-source-btn"
+            type="button"
+            phx-click="menu"
+            class="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-white/20 px-3 py-2.5 text-xs text-zinc-400 transition hover:border-emerald-400/50 hover:text-emerald-300"
+          >
+            + Ajouter une source
+          </button>
+        </div>
+
+        <main class={[if(@desktop, do: "min-w-0 flex-1", else: "w-full")]}>
+          <%= if @desktop do %>
+            <div
+              id="desktop-topbar"
+              class="mb-3 flex items-center justify-between border-b border-white/10 pb-3"
+            >
+              <span class="text-xs tracking-widest text-zinc-500 uppercase">Main</span>
+              <div class="flex items-center gap-1">
+                <button
+                  :if={@selected}
+                  id="desktop-items-btn"
+                  type="button"
+                  phx-click="open_items"
+                  class="flex size-9 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/5 hover:text-zinc-100"
+                  title="Contenus"
+                  aria-label="Contenus"
+                >
+                  <.icon name="hero-list-bullet" class="size-5" />
+                </button>
+                <button
+                  id="desktop-add-btn"
+                  type="button"
+                  phx-click="menu"
+                  class="flex size-9 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/5 hover:text-zinc-100"
+                  title="Ajouter une source"
+                  aria-label="Ajouter une source"
+                >
+                  <.icon name="hero-plus" class="size-5" />
+                </button>
+                <button
+                  :if={@selected}
+                  id="desktop-settings-btn"
+                  type="button"
+                  phx-click="open_settings"
+                  class="flex size-9 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/5 hover:text-zinc-100"
+                  title="Réglages"
+                  aria-label="Réglages"
+                >
+                  <.icon name="hero-cog-6-tooth" class="size-5" />
+                </button>
+                <button
+                  :if={@selected}
+                  id="desktop-delete-btn"
+                  type="button"
+                  phx-click="open_delete"
+                  class="flex size-9 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/5 hover:text-amber-300"
+                  title="Supprimer"
+                  aria-label="Supprimer"
+                >
+                  <.icon name="hero-trash" class="size-5" />
+                </button>
+                <button
+                  id="desktop-fullscreen-btn"
+                  type="button"
+                  phx-hook="Fullscreen"
+                  class="flex size-9 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/5 hover:text-zinc-100"
+                  title="Plein écran"
+                  aria-label="Plein écran"
+                >
+                  <.icon name="hero-arrows-pointing-out" class="size-5" />
+                </button>
+                <button
+                  id="desktop-download-btn"
+                  type="button"
+                  phx-hook="DownloadCard"
+                  class="flex size-9 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/5 hover:text-zinc-100"
+                  title="Télécharger"
+                  aria-label="Télécharger"
+                >
+                  <.icon name="hero-arrow-down-tray" class="size-5" />
+                </button>
+              </div>
+            </div>
+          <% end %>
+
+          <%= if @selected do %>
+            <%= if @desktop do %>
+              <div
+                id="desktop-breadcrumb"
+                class="mb-3 flex items-center justify-between gap-2 text-xs text-zinc-500"
+              >
+                <span class="truncate">
+                  {@selected.name} ·
+                  <%= if @selected.kind == "fiches" do %>
+                    {@total_fiches} fiche(s)
+                  <% else %>
+                    {min(@card_index + 1, max(@contenus_total, 1))} sur {@contenus_total}
+                  <% end %>
+                </span>
+                <button
+                  type="button"
+                  id="desktop-breadcrumb-menu"
+                  phx-click="open_items"
+                  class="flex size-8 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/5 hover:text-zinc-100"
+                  aria-label="Actions"
+                >
+                  <.icon name="hero-ellipsis-horizontal" class="size-5" />
+                </button>
+              </div>
+            <% else %>
+              <div
+                id="pastille-meta"
+                class="mx-auto mb-3 flex w-full max-w-[68rem] items-center justify-between gap-2 px-1 text-xs text-zinc-500"
+              >
+                <span id="items-count" class="truncate">
+                  <button
+                    id="items-btn"
+                    phx-click="open_items"
+                    class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-emerald-300"
+                  >
+                    <%= if @selected.kind == "fiches" do %>
+                      {@total_fiches} fiche(s)
+                    <% else %>
+                      {@contenus_total} contenu(s)
+                    <% end %>
+                  </button>
+                </span>
+
+                <div class="flex shrink-0 items-center gap-1">
+                  <button
+                    :if={@selected.kind == "fiches"}
+                    id="new-fiche-btn"
+                    phx-click="open_new_fiche"
+                    class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-emerald-300"
+                  >
+                    + Fiche
+                  </button>
+                  <button
+                    :if={@selected.kind in ["fiches", "contenu"]}
+                    id="more-btn"
+                    phx-click="open_more"
+                    class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-emerald-300"
+                  >
+                    + Ajouter
+                  </button>
+                  <button
+                    id="settings-btn"
+                    phx-click="open_settings"
+                    class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-zinc-300"
+                  >
+                    Réglages
+                  </button>
+                  <button
+                    id="delete-btn"
+                    phx-click="open_delete"
+                    class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-amber-300"
+                  >
+                    Supprimer
+                  </button>
+                </div>
+              </div>
+            <% end %>
+          <% end %>
+
+          <%!-- Zone principale --%>
+          <%= cond do %>
+            <% is_nil(@selected) -> %>
+              <div
+                id="empty-state"
+                class="mt-16 flex flex-col items-center gap-2 text-center text-zinc-500"
+              >
+                <p class="text-sm">Rien pour l'instant.</p>
+                <p class="text-xs">
+                  Appuie sur + pour suivre un flux, créer du contenu ou apprendre un truc.
+                </p>
+              </div>
+            <% @selected.status == "en_cours" -> %>
+              <div id="pastille-en-cours" class="mt-20 flex flex-col items-center gap-3 text-center">
+                <span class="size-2.5 animate-pulse rounded-full bg-emerald-400"></span>
+                <p class="text-sm text-zinc-300">Génération en cours…</p>
+                <p class="text-xs text-zinc-500">{@selected.name}</p>
+              </div>
+            <% @selected.status == "erreur" -> %>
+              <div id="pastille-erreur" class="mt-20 text-center text-sm text-rose-300">
+                Erreur pendant la récupération de cette pastille.
+              </div>
+            <% @selected.kind == "fiches" -> %>
+              <div id="fiche-zone" class="mx-auto w-full max-w-[68rem] px-1">
+                <div
+                  :if={@fiche}
+                  id={"need-fiche-#{@fiche.id}"}
+                  phx-hook="Need"
+                  data-immediate="true"
+                  data-id={@fiche.id}
+                  data-kind="fiche"
+                  class="hidden"
+                >
+                </div>
+
+                <div class="mb-3 flex items-center justify-between text-xs text-zinc-500">
+                  <span class="truncate pr-2">{@selected.name}</span>
+                  <span class="shrink-0">{@due_count} à réviser</span>
+                </div>
+
+                <%= if @fiche do %>
+                  <div
+                    id="fiche-card"
+                    phx-hook="Swipe"
+                    data-swipe={if @revealed, do: "enabled", else: "off"}
+                    class="flex min-h-[52dvh] flex-col rounded-3xl border border-white/10 bg-gradient-to-b from-white/[0.07] to-white/[0.02] p-6"
+                  >
+                    <span class="text-[11px] font-medium tracking-widest text-emerald-300/80 uppercase">
+                      Question
+                    </span>
+                    <p id="question" class="mt-3 text-2xl leading-snug font-medium text-zinc-50">
+                      {@fiche.question}
+                    </p>
+
+                    <%= if @revealed do %>
+                      <div class="mt-auto pt-6">
+                        <div class="h-px w-full bg-white/10"></div>
+                        <span class="mt-4 block text-[11px] font-medium tracking-widest text-zinc-500 uppercase">
+                          Réponse
+                        </span>
+                        <p id="reponse" class="mt-2 text-[17px] leading-relaxed text-zinc-200">
+                          {@fiche.reponse}
+                        </p>
+                        <a
+                          :if={@fiche.source_url}
+                          id="fiche-source"
+                          href={@fiche.source_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="mt-3 inline-block truncate text-[11px] text-emerald-300/80 underline decoration-emerald-400/20 underline-offset-2"
+                        >
+                          Source
+                        </a>
+                      </div>
+                    <% else %>
+                      <button
+                        id="reveal-btn"
+                        phx-click="reveal"
+                        class="mt-auto w-full rounded-2xl bg-white py-3.5 text-sm font-semibold text-zinc-900 transition hover:bg-zinc-200 active:scale-[0.99]"
+                      >
+                        Voir la réponse
+                      </button>
+                    <% end %>
+                  </div>
+
+                  <%= if @revealed do %>
+                    <div class="mt-4 grid grid-cols-4 gap-2">
+                      <button
+                        id="rate-again"
+                        phx-click="rate"
+                        phx-value-rating="again"
+                        class="rounded-2xl border border-rose-500/25 bg-rose-500/10 py-2.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20"
+                      >
+                        À revoir
+                      </button>
+                      <button
+                        id="rate-hard"
+                        phx-click="rate"
+                        phx-value-rating="hard"
+                        class="rounded-2xl border border-amber-500/25 bg-amber-500/10 py-2.5 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20"
+                      >
+                        Difficile
+                      </button>
+                      <button
+                        id="rate-good"
+                        phx-click="rate"
+                        phx-value-rating="good"
+                        class="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 py-2.5 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/20"
+                      >
+                        Bien
+                      </button>
+                      <button
+                        id="rate-easy"
+                        phx-click="rate"
+                        phx-value-rating="easy"
+                        class="rounded-2xl border border-sky-500/25 bg-sky-500/10 py-2.5 text-xs font-medium text-sky-300 transition hover:bg-sky-500/20"
+                      >
+                        Facile
+                      </button>
+                    </div>
+                    <p class="mt-3 text-center text-[11px] text-zinc-600">
+                      glisse à gauche = oublié · à droite = su
+                    </p>
+                  <% end %>
+                <% else %>
+                  <%= if @pending_count > 0 do %>
+                    <div
+                      id="fiches-en-cours"
+                      class="mt-20 flex flex-col items-center gap-3 text-center"
+                    >
+                      <div
+                        :if={@next_pending}
+                        id={"need-next-#{@next_pending.id}"}
+                        phx-hook="Need"
+                        data-immediate="true"
+                        data-id={@next_pending.id}
+                        data-kind="fiche"
+                      >
+                      </div>
+                      <span class="size-2.5 animate-pulse rounded-full bg-emerald-400"></span>
+                      <p class="text-sm text-zinc-300">Génération des fiches en cours…</p>
+                    </div>
+                  <% else %>
+                    <div
+                      id="rien-a-reviser"
+                      class="mt-20 flex flex-col items-center gap-2 text-center"
+                    >
+                      <p class="text-sm text-zinc-300">Tout est révisé pour aujourd'hui.</p>
+                      <p class="text-xs text-zinc-500">Reviens plus tard.</p>
+                    </div>
+                  <% end %>
+                <% end %>
+              </div>
+            <% true -> %>
+              <%= if @desktop do %>
+                <div id="desktop-reader" class="mx-auto flex w-full max-w-[68rem] flex-col gap-4 pb-8">
+                  <div class="flex items-center justify-between">
+                    <button
+                      type="button"
+                      id="card-prev"
+                      phx-click="card_prev"
+                      class="flex size-9 items-center justify-center rounded-full border border-white/10 bg-white/5 text-zinc-300 transition hover:bg-white/10"
+                      aria-label="Contenu précédent"
+                    >
+                      <.icon name="hero-chevron-left" class="size-4" />
+                    </button>
+                    <span id="desktop-card-progress" class="text-xs text-zinc-500">
+                      {@card_index + 1} sur {@contenus_total}
+                    </span>
+                    <button
+                      type="button"
+                      id="card-next"
+                      phx-click="card_next"
+                      class="flex size-9 items-center justify-center rounded-full border border-white/10 bg-white/5 text-zinc-300 transition hover:bg-white/10"
+                      aria-label="Contenu suivant"
+                    >
+                      <.icon name="hero-chevron-right" class="size-4" />
+                    </button>
+                  </div>
+
+                  <div :if={@contenus == []} class="mt-16 text-center text-sm text-zinc-500">
+                    Aucun contenu pour l'instant.
+                  </div>
+
+                  <%= if (c = current_contenu(@contenus, @card_index)) do %>
+                    <.contenu_card
+                      c={c}
+                      playing={@contenu_playing}
+                      tabs={@contenu_tabs}
+                      fig_pending={@contenu_fig_pending}
+                      desktop={true}
+                    />
+                  <% end %>
+                </div>
+              <% else %>
+                <div id="contenus" class="mx-auto flex w-full max-w-[68rem] flex-col gap-4 pb-8">
+                  <div :if={@contenus == []} class="mt-16 text-center text-sm text-zinc-500">
+                    Aucun contenu pour l'instant.
+                  </div>
+
+                  <.contenu_card
+                    :for={c <- @contenus}
+                    c={c}
+                    playing={@contenu_playing}
+                    tabs={@contenu_tabs}
+                    fig_pending={@contenu_fig_pending}
+                  />
+
+                  <div
+                    :if={@contenus != [] and length(@contenus) < @contenus_total}
+                    id="contenus-more"
+                    phx-hook="LoadMore"
+                    aria-hidden="true"
+                    class="flex h-10 items-center justify-center"
+                  >
+                    <span class="size-1.5 animate-pulse rounded-full bg-zinc-600"></span>
+                  </div>
+                </div>
+              <% end %>
+          <% end %>
+        </main>
       </div>
 
       <%!-- Menu du + (bottom sheet) --%>
@@ -1100,434 +1854,6 @@ defmodule ScrollcardsWeb.HomeLive do
             </button>
           </div>
         </div>
-      <% end %>
-
-      <%!-- Métadonnées de la pastille sélectionnée --%>
-      <%= if @selected do %>
-        <div
-          id="pastille-meta"
-          class="mx-auto mb-3 flex w-full max-w-[68rem] items-center justify-between gap-2 px-1 text-xs text-zinc-500"
-        >
-          <span id="items-count" class="truncate">
-            <button
-              id="items-btn"
-              phx-click="open_items"
-              class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-emerald-300"
-            >
-              <%= if @selected.kind == "fiches" do %>
-                {@total_fiches} fiche(s)
-              <% else %>
-                {@contenus_total} contenu(s)
-              <% end %>
-            </button>
-          </span>
-
-          <div class="flex shrink-0 items-center gap-1">
-            <button
-              :if={@selected.kind == "fiches"}
-              id="new-fiche-btn"
-              phx-click="open_new_fiche"
-              class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-emerald-300"
-            >
-              + Fiche
-            </button>
-            <button
-              :if={@selected.kind in ["fiches", "contenu"]}
-              id="more-btn"
-              phx-click="open_more"
-              class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-emerald-300"
-            >
-              + Ajouter
-            </button>
-            <button
-              id="settings-btn"
-              phx-click="open_settings"
-              class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-zinc-300"
-            >
-              Réglages
-            </button>
-            <button
-              id="delete-btn"
-              phx-click="open_delete"
-              class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-amber-300"
-            >
-              Supprimer
-            </button>
-          </div>
-        </div>
-      <% end %>
-
-      <%!-- Zone principale --%>
-      <%= cond do %>
-        <% is_nil(@selected) -> %>
-          <div
-            id="empty-state"
-            class="mt-16 flex flex-col items-center gap-2 text-center text-zinc-500"
-          >
-            <p class="text-sm">Rien pour l'instant.</p>
-            <p class="text-xs">
-              Appuie sur + pour suivre un flux, créer du contenu ou apprendre un truc.
-            </p>
-          </div>
-        <% @selected.status == "en_cours" -> %>
-          <div id="pastille-en-cours" class="mt-20 flex flex-col items-center gap-3 text-center">
-            <span class="size-2.5 animate-pulse rounded-full bg-emerald-400"></span>
-            <p class="text-sm text-zinc-300">Génération en cours…</p>
-            <p class="text-xs text-zinc-500">{@selected.name}</p>
-          </div>
-        <% @selected.status == "erreur" -> %>
-          <div id="pastille-erreur" class="mt-20 text-center text-sm text-rose-300">
-            Erreur pendant la récupération de cette pastille.
-          </div>
-        <% @selected.kind == "fiches" -> %>
-          <div id="fiche-zone" class="mx-auto w-full max-w-[68rem] px-1">
-            <div
-              :if={@fiche}
-              id={"need-fiche-#{@fiche.id}"}
-              phx-hook="Need"
-              data-immediate="true"
-              data-id={@fiche.id}
-              data-kind="fiche"
-              class="hidden"
-            >
-            </div>
-
-            <div class="mb-3 flex items-center justify-between text-xs text-zinc-500">
-              <span class="truncate pr-2">{@selected.name}</span>
-              <span class="shrink-0">{@due_count} à réviser</span>
-            </div>
-
-            <%= if @fiche do %>
-              <div
-                id="fiche-card"
-                phx-hook="Swipe"
-                data-swipe={if @revealed, do: "enabled", else: "off"}
-                class="flex min-h-[52dvh] flex-col rounded-3xl border border-white/10 bg-gradient-to-b from-white/[0.07] to-white/[0.02] p-6"
-              >
-                <span class="text-[11px] font-medium tracking-widest text-emerald-300/80 uppercase">
-                  Question
-                </span>
-                <p id="question" class="mt-3 text-2xl leading-snug font-medium text-zinc-50">
-                  {@fiche.question}
-                </p>
-
-                <%= if @revealed do %>
-                  <div class="mt-auto pt-6">
-                    <div class="h-px w-full bg-white/10"></div>
-                    <span class="mt-4 block text-[11px] font-medium tracking-widest text-zinc-500 uppercase">
-                      Réponse
-                    </span>
-                    <p id="reponse" class="mt-2 text-[17px] leading-relaxed text-zinc-200">
-                      {@fiche.reponse}
-                    </p>
-                    <a
-                      :if={@fiche.source_url}
-                      id="fiche-source"
-                      href={@fiche.source_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="mt-3 inline-block truncate text-[11px] text-emerald-300/80 underline decoration-emerald-400/20 underline-offset-2"
-                    >
-                      Source
-                    </a>
-                  </div>
-                <% else %>
-                  <button
-                    id="reveal-btn"
-                    phx-click="reveal"
-                    class="mt-auto w-full rounded-2xl bg-white py-3.5 text-sm font-semibold text-zinc-900 transition hover:bg-zinc-200 active:scale-[0.99]"
-                  >
-                    Voir la réponse
-                  </button>
-                <% end %>
-              </div>
-
-              <%= if @revealed do %>
-                <div class="mt-4 grid grid-cols-4 gap-2">
-                  <button
-                    id="rate-again"
-                    phx-click="rate"
-                    phx-value-rating="again"
-                    class="rounded-2xl border border-rose-500/25 bg-rose-500/10 py-2.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20"
-                  >
-                    À revoir
-                  </button>
-                  <button
-                    id="rate-hard"
-                    phx-click="rate"
-                    phx-value-rating="hard"
-                    class="rounded-2xl border border-amber-500/25 bg-amber-500/10 py-2.5 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20"
-                  >
-                    Difficile
-                  </button>
-                  <button
-                    id="rate-good"
-                    phx-click="rate"
-                    phx-value-rating="good"
-                    class="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 py-2.5 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/20"
-                  >
-                    Bien
-                  </button>
-                  <button
-                    id="rate-easy"
-                    phx-click="rate"
-                    phx-value-rating="easy"
-                    class="rounded-2xl border border-sky-500/25 bg-sky-500/10 py-2.5 text-xs font-medium text-sky-300 transition hover:bg-sky-500/20"
-                  >
-                    Facile
-                  </button>
-                </div>
-                <p class="mt-3 text-center text-[11px] text-zinc-600">
-                  glisse à gauche = oublié · à droite = su
-                </p>
-              <% end %>
-            <% else %>
-              <%= if @pending_count > 0 do %>
-                <div id="fiches-en-cours" class="mt-20 flex flex-col items-center gap-3 text-center">
-                  <div
-                    :if={@next_pending}
-                    id={"need-next-#{@next_pending.id}"}
-                    phx-hook="Need"
-                    data-immediate="true"
-                    data-id={@next_pending.id}
-                    data-kind="fiche"
-                  >
-                  </div>
-                  <span class="size-2.5 animate-pulse rounded-full bg-emerald-400"></span>
-                  <p class="text-sm text-zinc-300">Génération des fiches en cours…</p>
-                </div>
-              <% else %>
-                <div id="rien-a-reviser" class="mt-20 flex flex-col items-center gap-2 text-center">
-                  <p class="text-sm text-zinc-300">Tout est révisé pour aujourd'hui.</p>
-                  <p class="text-xs text-zinc-500">Reviens plus tard.</p>
-                </div>
-              <% end %>
-            <% end %>
-          </div>
-        <% true -> %>
-          <div
-            id="contenus"
-            class="mx-auto flex w-full max-w-[68rem] flex-col gap-4 pb-8"
-          >
-            <div :if={@contenus == []} class="mt-16 text-center text-sm text-zinc-500">
-              Aucun contenu pour l'instant.
-            </div>
-
-            <article
-              :for={c <- @contenus}
-              id={"contenu-#{c.id}"}
-              phx-hook="Need"
-              data-id={c.id}
-              data-kind="contenu"
-              class="rounded-3xl border border-white/10 bg-white/[0.03] p-5 lg:p-6"
-            >
-              <h2 class="text-base leading-snug font-semibold text-zinc-100 lg:text-lg">
-                {c.title}
-              </h2>
-
-              <%= if contenu_youtube?(c) do %>
-                <div
-                  id={"contenu-youtube-#{c.id}"}
-                  class="mt-3 aspect-video max-h-[500px] w-full overflow-hidden rounded-2xl border border-white/10 bg-black"
-                >
-                  <%= if MapSet.member?(@contenu_playing, c.id) do %>
-                    <iframe
-                      id={"contenu-youtube-player-#{c.id}"}
-                      src={"https://www.youtube-nocookie.com/embed/#{youtube_video_id(c.source_url)}?autoplay=1&rel=0"}
-                      title={c.title}
-                      class="h-full w-full"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                      referrerpolicy="strict-origin-when-cross-origin"
-                      allowfullscreen
-                    ></iframe>
-                  <% else %>
-                    <button
-                      type="button"
-                      id={"contenu-youtube-play-#{c.id}"}
-                      phx-click="play_youtube"
-                      phx-value-id={c.id}
-                      class="group relative block h-full w-full"
-                      aria-label="Lire la vidéo"
-                    >
-                      <img
-                        id={"contenu-image-#{c.id}"}
-                        src={contenu_image_url(c)}
-                        alt=""
-                        loading="lazy"
-                        referrerpolicy="no-referrer"
-                        class={[
-                          "h-full w-full transition duration-300 group-hover:scale-[1.02]",
-                          if(contenu_youtube_shorts?(c), do: "object-contain", else: "object-cover")
-                        ]}
-                      />
-                      <span class="pointer-events-none absolute inset-0 flex items-center justify-center">
-                        <span class="flex size-14 items-center justify-center rounded-full bg-black/60 shadow-lg backdrop-blur-sm transition group-hover:bg-red-600/85">
-                          <.icon name="hero-play-solid" class="size-7 translate-x-0.5 text-white" />
-                        </span>
-                      </span>
-                    </button>
-                  <% end %>
-                </div>
-              <% else %>
-                <div class="mt-3 flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
-                  <div class="min-w-0 flex-1">
-                    <%= if c.status == "prete" do %>
-                      <div id={"contenu-tabs-#{c.id}"} class="flex items-center justify-center gap-2">
-                        <button
-                          type="button"
-                          id={"contenu-tab-texte-#{c.id}"}
-                          phx-click="contenu_tab"
-                          phx-value-id={c.id}
-                          phx-value-tab="texte"
-                          class={[
-                            "rounded-full px-3 py-1 text-[11px] font-medium transition",
-                            contenu_tab(@contenu_tabs, c.id) == "texte" && "bg-white text-zinc-900",
-                            contenu_tab(@contenu_tabs, c.id) != "texte" &&
-                              "border border-white/10 text-zinc-400 hover:text-zinc-200"
-                          ]}
-                        >
-                          Texte
-                        </button>
-                        <button
-                          type="button"
-                          id={"contenu-tab-dessin-#{c.id}"}
-                          phx-click="contenu_tab"
-                          phx-value-id={c.id}
-                          phx-value-tab="dessin"
-                          class={[
-                            "rounded-full px-3 py-1 text-[11px] font-medium transition",
-                            contenu_tab(@contenu_tabs, c.id) == "dessin" && "bg-white text-zinc-900",
-                            contenu_tab(@contenu_tabs, c.id) != "dessin" &&
-                              "border border-white/10 text-zinc-400 hover:text-zinc-200"
-                          ]}
-                        >
-                          Dessin
-                        </button>
-                      </div>
-                    <% end %>
-
-                    <%= if contenu_tab(@contenu_tabs, c.id) == "dessin" and c.status == "prete" do %>
-                      <div
-                        id={"contenu-figure-box-#{c.id}"}
-                        class="mt-3 h-[58vh] max-h-[500px] min-h-[320px] overflow-hidden rounded-xl bg-zinc-950/40"
-                      >
-                        <%= cond do %>
-                          <% contenu_figure_url(c) -> %>
-                            <img
-                              id={"contenu-figure-img-#{c.id}"}
-                              src={contenu_figure_url(c)}
-                              alt="Schéma explicatif"
-                              class="block h-full w-full object-contain"
-                            />
-                          <% MapSet.member?(@contenu_fig_pending, c.id) -> %>
-                            <p
-                              id={"contenu-figure-pending-#{c.id}"}
-                              class="flex h-full items-center justify-center text-xs text-zinc-500"
-                            >
-                              Dessin en cours…
-                            </p>
-                          <% true -> %>
-                            <button
-                              type="button"
-                              id={"contenu-figure-generate-#{c.id}"}
-                              phx-click="generate_contenu_figure"
-                              phx-value-id={c.id}
-                              class="flex h-full w-full items-center justify-center gap-2 text-sm font-medium text-zinc-300 transition hover:bg-white/[0.03] hover:text-emerald-300"
-                            >
-                              Générer le dessin
-                            </button>
-                        <% end %>
-                      </div>
-                    <% else %>
-                      <div class="mt-3 h-[58vh] max-h-[500px] min-h-[320px] overflow-y-auto pr-1">
-                        <%= if c.status == "en_cours" do %>
-                          <div class="space-y-2" aria-hidden="true">
-                            <div class="h-3 w-full animate-pulse rounded bg-white/5"></div>
-                            <div class="h-3 w-11/12 animate-pulse rounded bg-white/5"></div>
-                            <div class="h-3 w-9/12 animate-pulse rounded bg-white/5"></div>
-                          </div>
-                        <% else %>
-                          <p class="text-[15px] leading-relaxed whitespace-pre-line text-zinc-400">
-                            {c.body}
-                          </p>
-                        <% end %>
-                      </div>
-                    <% end %>
-                  </div>
-
-                  <a
-                    :if={c.image_url}
-                    id={"contenu-image-link-#{c.id}"}
-                    href={c.source_url || "#"}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="order-first block shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-zinc-950/40 lg:order-none lg:w-72 xl:w-80"
-                  >
-                    <img
-                      id={"contenu-image-#{c.id}"}
-                      src={contenu_image_url(c)}
-                      alt=""
-                      loading="lazy"
-                      referrerpolicy="no-referrer"
-                      class="aspect-video w-full object-cover transition duration-300 hover:scale-[1.03]"
-                    />
-                  </a>
-                </div>
-              <% end %>
-
-              <div class="mt-4 flex items-center justify-between">
-                <a
-                  :if={c.source_url}
-                  href={c.source_url}
-                  target="_blank"
-                  rel="noopener"
-                  class="text-xs text-zinc-500 underline underline-offset-2 transition hover:text-zinc-300"
-                >
-                  source ↗
-                </a>
-                <div class="ml-auto flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    id={"supprimer-contenu-#{c.id}"}
-                    phx-click="delete_item"
-                    phx-value-kind="contenu"
-                    phx-value-id={c.id}
-                    class="rounded-full px-3 py-1.5 text-xs font-medium text-zinc-500 transition hover:bg-white/5 hover:text-rose-300"
-                  >
-                    Supprimer
-                  </button>
-                  <button
-                    :if={c.status == "prete"}
-                    id={"chercher-internet-#{c.id}"}
-                    phx-click="chercher_internet"
-                    phx-value-id={c.id}
-                    class="rounded-full bg-white/5 px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
-                  >
-                    Chercher sur internet
-                  </button>
-                  <button
-                    :if={c.status == "prete"}
-                    id={"apprendre-ca-#{c.id}"}
-                    phx-click="apprendre_ca"
-                    phx-value-id={c.id}
-                    class="rounded-full bg-white/5 px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
-                  >
-                    Apprendre ça
-                  </button>
-                </div>
-              </div>
-            </article>
-
-            <div
-              :if={@contenus != [] and length(@contenus) < @contenus_total}
-              id="contenus-more"
-              phx-hook="LoadMore"
-              aria-hidden="true"
-              class="flex h-10 items-center justify-center"
-            >
-              <span class="size-1.5 animate-pulse rounded-full bg-zinc-600"></span>
-            </div>
-          </div>
       <% end %>
 
       <%!-- Modal : créer un contenu --%>

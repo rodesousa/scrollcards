@@ -88,6 +88,56 @@ const Hooks = {
       }
     }
   },
+  // Signale au serveur si on est sur PC (nouvelle UI) ou mobile.
+  Viewport: {
+    mounted() {
+      this.mq = window.matchMedia("(min-width: 1024px)")
+      this.onChange = () => this.pushEvent("viewport", {desktop: this.mq.matches})
+      this.onChange()
+      if (this.mq.addEventListener) this.mq.addEventListener("change", this.onChange)
+      else if (this.mq.addListener) this.mq.addListener(this.onChange)
+    },
+    destroyed() {
+      if (this.mq && this.mq.removeEventListener) this.mq.removeEventListener("change", this.onChange)
+      else if (this.mq && this.mq.removeListener) this.mq.removeListener(this.onChange)
+    }
+  },
+  Fullscreen: {
+    mounted() {
+      this.onClick = () => {
+        if (document.fullscreenElement) document.exitFullscreen()
+        else document.documentElement.requestFullscreen && document.documentElement.requestFullscreen()
+      }
+      this.el.addEventListener("click", this.onClick)
+    },
+    destroyed() {
+      this.el.removeEventListener("click", this.onClick)
+    }
+  },
+  DownloadCard: {
+    mounted() {
+      this.onClick = () => {
+        const card = document.querySelector('article[id^="contenu-"]')
+        if (!card) return
+        const titleEl = card.querySelector("h2")
+        const title = titleEl ? titleEl.innerText.trim() : "contenu"
+        const text = card.innerText.trim()
+        const blob = new Blob([title + "\n\n" + text], {type: "text/plain;charset=utf-8"})
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement("a")
+        a.href = url
+        a.download = (title.slice(0, 60).replace(/[^a-z0-9]+/gi, "-").toLowerCase() || "contenu") + ".txt"
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        URL.revokeObjectURL(url)
+      }
+      this.el.addEventListener("click", this.onClick)
+    },
+    destroyed() {
+      this.el.removeEventListener("click", this.onClick)
+    }
+  },
   // Signale au serveur que la carte est visible depuis ~1 s (génération à la demande),
   // et prévient quand elle quitte l'écran (annulation du job encore en attente).
   Need: {

@@ -276,6 +276,49 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     assert fiche.status == "prete"
   end
 
+  test "nouvelle UI PC : sidebar, recherche et carrousel", %{conn: conn} do
+    user = user()
+
+    {:ok, p1} =
+      Content.create_pastille(user, %{kind: "contenu", status: "prete", name: "Premiere"})
+
+    {:ok, p2} =
+      Content.create_pastille(user, %{kind: "contenu", status: "prete", name: "Deuxieme"})
+
+    for i <- 0..2 do
+      {:ok, _} =
+        Content.create_contenu(p1, %{title: "Titre #{i}", body: "texte #{i}", position: i})
+    end
+
+    {:ok, _} = Content.create_contenu(p2, %{title: "Autre titre", body: "autre", position: 0})
+
+    conn = login(conn, user)
+    {:ok, view, _html} = live(conn, ~p"/?pastille=#{p1.id}")
+
+    # Mobile par défaut
+    refute has_element?(view, "#desktop-topbar")
+
+    render_hook(view, "viewport", %{"desktop" => true})
+
+    assert has_element?(view, "#desktop-topbar")
+    assert has_element?(view, "#source-search-form")
+    assert has_element?(view, "#desktop-items-btn")
+    assert has_element?(view, "#desktop-settings-btn")
+    assert has_element?(view, "#desktop-delete-btn")
+    assert has_element?(view, "#desktop-fullscreen-btn")
+    assert has_element?(view, "#desktop-download-btn")
+    assert length(content_articles(view)) == 1
+    assert render(view) =~ "1 sur 3"
+
+    view |> element("#card-next") |> render_click()
+    assert render(view) =~ "2 sur 3"
+    assert render(view) =~ "Titre 1"
+
+    view |> form("#source-search-form", q: "Deux") |> render_change()
+    assert has_element?(view, "#pastille-#{p2.id}")
+    refute has_element?(view, "#pastille-#{p1.id}")
+  end
+
   test "le lien saisi à la création d'un contenu est transmis au job", %{conn: conn} do
     user = user()
     conn = login(conn, user)
