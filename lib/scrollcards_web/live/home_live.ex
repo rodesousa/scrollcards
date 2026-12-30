@@ -437,6 +437,66 @@ defmodule ScrollcardsWeb.HomeLive do
      |> assign_forms()}
   end
 
+  def handle_event("chercher_internet", %{"id" => id}, socket) do
+    case socket.assigns.selected do
+      %Content.Pastille{} = pastille ->
+        contenu = Content.get_contenu!(pastille.id, String.to_integer(to_string(id)))
+
+        {:noreply,
+         socket
+         |> assign(:modal, :recherche)
+         |> assign(:cible, contenu)
+         |> assign(
+           :form_recherche,
+           to_form(%{"name" => contenu.title, "prompt" => ""}, as: :recherche)
+         )}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("submit_recherche", %{"recherche" => params}, socket) do
+    user = socket.assigns.current_user
+    contenu = socket.assigns.cible
+    name = String.trim(to_string(params["name"] || ""))
+    prompt = String.trim(to_string(params["prompt"] || ""))
+
+    cond do
+      is_nil(contenu) ->
+        {:noreply, assign(socket, modal: nil, cible: nil)}
+
+      name == "" or prompt == "" ->
+        {:noreply, put_flash(socket, :error, "Nom et prompt obligatoires.")}
+
+      true ->
+        full_prompt =
+          "#{prompt}\n\nContenu de départ :\nTitre : #{contenu.title}\n\n#{contenu.body}"
+
+        case Content.create_pastille(user, %{kind: "contenu", status: "en_cours", name: name}) do
+          {:ok, pastille} ->
+            {:ok, _job} =
+              Content.create_generation_job(%{
+                user_id: user.id,
+                pastille_id: pastille.id,
+                kind: "contenu",
+                prompt: full_prompt,
+                inputs: %{"web" => true}
+              })
+              |> tap(fn {:ok, job} -> GenerationQueue.enqueue_plan(job.id, user.id) end)
+
+            {:noreply,
+             socket
+             |> assign(modal: nil, cible: nil)
+             |> load_pastilles()
+             |> push_patch(to: ~p"/?pastille=#{pastille.id}")}
+
+          {:error, _} ->
+            {:noreply, put_flash(socket, :error, "Création impossible.")}
+        end
+    end
+  end
+
   def handle_event("submit_ca", %{"ca" => params}, socket) do
     user = socket.assigns.current_user
     contenu = socket.assigns.cible
@@ -526,6 +586,7 @@ defmodule ScrollcardsWeb.HomeLive do
     |> assign(:form_flux, to_form(%{"youtube_id" => "", "url" => ""}, as: :flux))
     |> assign(:flux_mode, "youtube")
     |> assign(:form_ca, to_form(%{"name" => "", "prompt" => ""}, as: :ca))
+    |> assign(:form_recherche, to_form(%{"name" => "", "prompt" => ""}, as: :recherche))
   end
 
   defp parse_id(nil), do: nil
@@ -1377,6 +1438,15 @@ defmodule ScrollcardsWeb.HomeLive do
                   </button>
                   <button
                     :if={c.status == "prete"}
+                    id={"chercher-internet-#{c.id}"}
+                    phx-click="chercher_internet"
+                    phx-value-id={c.id}
+                    class="rounded-full bg-white/5 px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
+                  >
+                    Chercher sur internet
+                  </button>
+                  <button
+                    :if={c.status == "prete"}
                     id={"apprendre-ca-#{c.id}"}
                     phx-click="apprendre_ca"
                     phx-value-id={c.id}
@@ -1721,6 +1791,68 @@ defmodule ScrollcardsWeb.HomeLive do
                 <button
                   type="submit"
                   id="ca-submit"
+                  class="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300"
+                >
+                  Envoyer
+                </button>
+              </div>
+            </.form>
+          </div>
+        </div>
+      <% end %>
+
+      <%!-- Modal : chercher sur internet depuis un contenu --%>
+      <%= if @modal == :recherche do %>
+        <div
+          id="modal-recherche"
+          class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 backdrop-blur-sm sm:items-center"
+        >
+          <div
+            phx-click-away="close_modal"
+            class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl"
+          >
+            <div class="mb-4 flex items-start justify-between gap-3">
+              <div>
+                <h2 class="text-base font-semibold text-zinc-100">Chercher sur internet</h2>
+                <p class="mt-0.5 line-clamp-1 text-xs text-zinc-500">{@cible && @cible.title}</p>
+              </div>
+              <button
+                id="recherche-x"
+                phx-click="close_modal"
+                class="rounded-full p-1.5 text-zinc-500 transition hover:bg-white/10 hover:text-zinc-200"
+              >
+                <.icon name="hero-x-mark" class="size-5" />
+              </button>
+            </div>
+
+            <.form for={@form_recherche} id="recherche-form" phx-submit="submit_recherche">
+              <.input
+                field={@form_recherche[:name]}
+                type="text"
+                label="Nom de la nouvelle pastille"
+                required
+                class={@input_class}
+              />
+              <.input
+                field={@form_recherche[:prompt]}
+                type="textarea"
+                label="Prompt (obligatoire : on cherchera à partir de ce prompt, du titre et du contenu)"
+                required
+                placeholder="Ex. : cherche des exemples concrets et les critiques"
+                class={@input_class}
+              />
+              <div class="flex justify-end gap-2">
+                <button
+                  type="button"
+                  id="recherche-cancel"
+                  phx-click="close_modal"
+                  class="rounded-xl px-4 py-2 text-sm text-zinc-400 transition hover:text-zinc-200"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  id="recherche-submit"
                   class="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300"
                 >
                   Envoyer

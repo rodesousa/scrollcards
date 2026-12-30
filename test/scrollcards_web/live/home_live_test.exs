@@ -1,6 +1,7 @@
 defmodule ScrollcardsWeb.HomeLiveTest do
   use ScrollcardsWeb.ConnCase, async: true
 
+  import Ecto.Query
   import Phoenix.LiveViewTest
 
   alias Scrollcards.{Accounts, Content}
@@ -207,6 +208,46 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     view |> element("#supprimer-item-contenu-#{c1.id}") |> render_click()
     refute has_element?(view, "#item-row-contenu-#{c1.id}")
     assert Content.count_contenus(pastille.id) == 0
+  end
+
+  test "chercher sur internet depuis un contenu crée une pastille de recherche", %{conn: conn} do
+    user = user()
+
+    {:ok, pastille} =
+      Content.create_pastille(user, %{kind: "contenu", status: "prete", name: "Source"})
+
+    {:ok, contenu} =
+      Content.create_contenu(pastille, %{
+        title: "Agents autonomes",
+        body: "Corps de l'article",
+        position: 0
+      })
+
+    conn = login(conn, user)
+    {:ok, view, _html} = live(conn, ~p"/?pastille=#{pastille.id}")
+
+    view |> element("#chercher-internet-#{contenu.id}") |> render_click()
+    assert has_element?(view, "#modal-recherche")
+
+    view
+    |> form("#recherche-form",
+      recherche: %{name: "Recherche agents", prompt: "trouve des exemples"}
+    )
+    |> render_submit()
+
+    new_pastille = Enum.find(Content.list_pastilles(user.id), &(&1.name == "Recherche agents"))
+    assert new_pastille.kind == "contenu"
+
+    job =
+      Scrollcards.Repo.one!(
+        from j in Scrollcards.Content.GenerationJob, where: j.pastille_id == ^new_pastille.id
+      )
+
+    assert job.kind == "contenu"
+    assert job.prompt =~ "trouve des exemples"
+    assert job.prompt =~ "Agents autonomes"
+    assert job.prompt =~ "Corps de l'article"
+    assert job.inputs["web"] == true
   end
 
   test "le lien saisi à la création d'un contenu est transmis au job", %{conn: conn} do
