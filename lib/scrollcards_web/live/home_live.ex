@@ -470,10 +470,7 @@ defmodule ScrollcardsWeb.HomeLive do
          socket
          |> assign(:modal, :recherche)
          |> assign(:cible, contenu)
-         |> assign(
-           :form_recherche,
-           to_form(%{"name" => contenu.title, "prompt" => ""}, as: :recherche)
-         )}
+         |> assign(:form_recherche, to_form(%{"prompt" => ""}, as: :recherche))}
 
       _ ->
         {:noreply, socket}
@@ -483,41 +480,29 @@ defmodule ScrollcardsWeb.HomeLive do
   def handle_event("submit_recherche", %{"recherche" => params}, socket) do
     user = socket.assigns.current_user
     contenu = socket.assigns.cible
-    name = String.trim(to_string(params["name"] || ""))
     prompt = String.trim(to_string(params["prompt"] || ""))
 
-    cond do
-      is_nil(contenu) ->
-        {:noreply, assign(socket, modal: nil, cible: nil)}
+    with %Content.Pastille{} = pastille <- socket.assigns.selected,
+         %Content.Contenu{} = contenu <- contenu,
+         true <- prompt != "" do
+      full_prompt =
+        "Ajoute exactement 1 nouveau contenu. Demande : #{prompt}\n\n" <>
+          "Contenu de départ :\nTitre : #{contenu.title}\n\n#{contenu.body}"
 
-      name == "" or prompt == "" ->
-        {:noreply, put_flash(socket, :error, "Nom et prompt obligatoires.")}
+      {:ok, _job} =
+        Content.create_generation_job(%{
+          user_id: user.id,
+          pastille_id: pastille.id,
+          kind: "contenu",
+          prompt: full_prompt,
+          inputs: %{"more" => true, "web" => true, "single" => true}
+        })
+        |> tap(fn {:ok, job} -> GenerationQueue.enqueue_plan(job.id, user.id) end)
 
-      true ->
-        full_prompt =
-          "#{prompt}\n\nContenu de départ :\nTitre : #{contenu.title}\n\n#{contenu.body}"
-
-        case Content.create_pastille(user, %{kind: "contenu", status: "en_cours", name: name}) do
-          {:ok, pastille} ->
-            {:ok, _job} =
-              Content.create_generation_job(%{
-                user_id: user.id,
-                pastille_id: pastille.id,
-                kind: "contenu",
-                prompt: full_prompt,
-                inputs: %{"web" => true}
-              })
-              |> tap(fn {:ok, job} -> GenerationQueue.enqueue_plan(job.id, user.id) end)
-
-            {:noreply,
-             socket
-             |> assign(modal: nil, cible: nil)
-             |> load_pastilles()
-             |> push_patch(to: ~p"/?pastille=#{pastille.id}")}
-
-          {:error, _} ->
-            {:noreply, put_flash(socket, :error, "Création impossible.")}
-        end
+      {:noreply, socket |> assign(modal: nil, cible: nil) |> load_selected()}
+    else
+      _ ->
+        {:noreply, put_flash(socket, :error, "Prompt obligatoire.")}
     end
   end
 
@@ -658,7 +643,7 @@ defmodule ScrollcardsWeb.HomeLive do
     |> assign(:form_flux, to_form(%{"youtube_id" => "", "url" => ""}, as: :flux))
     |> assign(:flux_mode, "youtube")
     |> assign(:form_ca, to_form(%{"name" => "", "prompt" => ""}, as: :ca))
-    |> assign(:form_recherche, to_form(%{"name" => "", "prompt" => ""}, as: :recherche))
+    |> assign(:form_recherche, to_form(%{"prompt" => ""}, as: :recherche))
     |> assign(
       :form_fiche_manuelle,
       to_form(%{"question" => "", "reponse" => ""}, as: :fiche_manuelle)
@@ -2280,20 +2265,16 @@ defmodule ScrollcardsWeb.HomeLive do
 
             <.form for={@form_recherche} id="recherche-form" phx-submit="submit_recherche">
               <.input
-                field={@form_recherche[:name]}
-                type="text"
-                label="Nom de la nouvelle pastille"
-                required
-                class={@input_class}
-              />
-              <.input
                 field={@form_recherche[:prompt]}
                 type="textarea"
-                label="Prompt (obligatoire : on cherchera à partir de ce prompt, du titre et du contenu)"
+                label="Prompt (la recherche utilisera ce prompt, le titre et le contenu de cet article)"
                 required
                 placeholder="Ex. : cherche des exemples concrets et les critiques"
                 class={@input_class}
               />
+              <p class="mb-3 text-[11px] leading-snug text-zinc-500">
+                Le résultat est ajouté comme un seul nouveau contenu dans cette pastille.
+              </p>
               <div class="flex justify-end gap-2">
                 <button
                   type="button"

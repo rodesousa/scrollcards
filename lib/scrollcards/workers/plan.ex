@@ -27,14 +27,18 @@ defmodule Scrollcards.Workers.Plan do
         extracted != [] ->
           {extracted, inputs}
 
-        stored_documents(pastille) != [] ->
-          {stored_documents(pastille), inputs}
-
         String.trim(job.prompt || "") != "" and web_search?(inputs) ->
           case web_documents(job.prompt) do
-            {:ok, docs, sources} -> {docs, Map.put(inputs, "sources", sources)}
-            {:error, _} -> {[], inputs}
+            {:ok, docs, sources} ->
+              {merge_documents(stored_documents(pastille), docs),
+               Map.put(inputs, "sources", sources)}
+
+            {:error, _} ->
+              {stored_documents(pastille), inputs}
           end
+
+        stored_documents(pastille) != [] ->
+          {stored_documents(pastille), inputs}
 
         true ->
           {[], inputs}
@@ -93,7 +97,7 @@ defmodule Scrollcards.Workers.Plan do
     |> Enum.reject(&(&1.title == ""))
     |> Enum.reject(&(String.downcase(&1.title) in existing))
     |> Enum.uniq_by(&String.downcase(&1.title))
-    |> Enum.take(GenerationQueue.max_items())
+    |> Enum.take(if(inputs["single"] == true, do: 1, else: GenerationQueue.max_items()))
     |> Enum.with_index(base)
     |> Enum.map(fn {item, i} ->
       {:ok, contenu} =
@@ -293,6 +297,11 @@ defmodule Scrollcards.Workers.Plan do
 
   defp stored_documents(%Pastille{documents: %{"list" => docs}}) when is_list(docs), do: docs
   defp stored_documents(_), do: []
+
+  defp merge_documents(old, new) do
+    (new ++ old)
+    |> Enum.uniq_by(fn d -> d[:url] || d["url"] || d[:title] || d["title"] end)
+  end
 
   defp build_documents(inputs) do
     contenu_doc(inputs) ++ link_docs(inputs) ++ file_docs(inputs)

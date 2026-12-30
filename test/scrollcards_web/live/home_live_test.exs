@@ -210,7 +210,9 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     assert Content.count_contenus(pastille.id) == 0
   end
 
-  test "chercher sur internet depuis un contenu crée une pastille de recherche", %{conn: conn} do
+  test "chercher sur internet depuis un contenu ajoute un seul contenu dans la même pastille", %{
+    conn: conn
+  } do
     user = user()
 
     {:ok, pastille} =
@@ -225,29 +227,34 @@ defmodule ScrollcardsWeb.HomeLiveTest do
 
     conn = login(conn, user)
     {:ok, view, _html} = live(conn, ~p"/?pastille=#{pastille.id}")
+    pastilles_before = length(Content.list_pastilles(user.id))
 
     view |> element("#chercher-internet-#{contenu.id}") |> render_click()
     assert has_element?(view, "#modal-recherche")
+    refute has_element?(view, "#recherche-form input[name='recherche[name]']")
 
     view
-    |> form("#recherche-form",
-      recherche: %{name: "Recherche agents", prompt: "trouve des exemples"}
-    )
+    |> form("#recherche-form", recherche: %{prompt: "trouve des exemples"})
     |> render_submit()
 
-    new_pastille = Enum.find(Content.list_pastilles(user.id), &(&1.name == "Recherche agents"))
-    assert new_pastille.kind == "contenu"
+    # Pas de nouvelle pastille : le résultat reste dans la pastille courante
+    assert length(Content.list_pastilles(user.id)) == pastilles_before
 
     job =
       Scrollcards.Repo.one!(
-        from j in Scrollcards.Content.GenerationJob, where: j.pastille_id == ^new_pastille.id
+        from j in Scrollcards.Content.GenerationJob,
+          where: j.pastille_id == ^pastille.id,
+          order_by: [desc: j.id],
+          limit: 1
       )
 
     assert job.kind == "contenu"
     assert job.prompt =~ "trouve des exemples"
     assert job.prompt =~ "Agents autonomes"
     assert job.prompt =~ "Corps de l'article"
+    assert job.inputs["more"] == true
     assert job.inputs["web"] == true
+    assert job.inputs["single"] == true
   end
 
   test "ajouter une fiche manuellement en mode question", %{conn: conn} do
