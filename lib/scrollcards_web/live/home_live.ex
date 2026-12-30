@@ -1610,16 +1610,6 @@ defmodule ScrollcardsWeb.HomeLive do
                     <.icon name="hero-plus" class="size-5" />
                   </button>
                   <button
-                    id="settings-btn"
-                    type="button"
-                    phx-click="open_settings"
-                    class="flex size-9 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/5 hover:text-zinc-100"
-                    title="Réglages"
-                    aria-label="Réglages"
-                  >
-                    <.icon name="hero-cog-6-tooth" class="size-5" />
-                  </button>
-                  <button
                     id="delete-btn"
                     type="button"
                     phx-click="open_delete"
@@ -1628,6 +1618,16 @@ defmodule ScrollcardsWeb.HomeLive do
                     aria-label="Supprimer"
                   >
                     <.icon name="hero-trash" class="size-5" />
+                  </button>
+                  <button
+                    id="settings-btn"
+                    type="button"
+                    phx-click="open_settings"
+                    class="flex size-9 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/5 hover:text-zinc-100"
+                    title="Réglages"
+                    aria-label="Réglages"
+                  >
+                    <.icon name="hero-cog-6-tooth" class="size-5" />
                   </button>
                 </div>
               </div>
