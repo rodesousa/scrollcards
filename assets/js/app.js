@@ -114,30 +114,6 @@ const Hooks = {
       this.el.removeEventListener("click", this.onClick)
     }
   },
-  DownloadCard: {
-    mounted() {
-      this.onClick = () => {
-        const card = document.querySelector('article[id^="contenu-"]')
-        if (!card) return
-        const titleEl = card.querySelector("h2")
-        const title = titleEl ? titleEl.innerText.trim() : "contenu"
-        const text = card.innerText.trim()
-        const blob = new Blob([title + "\n\n" + text], {type: "text/plain;charset=utf-8"})
-        const url = URL.createObjectURL(blob)
-        const a = document.createElement("a")
-        a.href = url
-        a.download = (title.slice(0, 60).replace(/[^a-z0-9]+/gi, "-").toLowerCase() || "contenu") + ".txt"
-        document.body.appendChild(a)
-        a.click()
-        a.remove()
-        URL.revokeObjectURL(url)
-      }
-      this.el.addEventListener("click", this.onClick)
-    },
-    destroyed() {
-      this.el.removeEventListener("click", this.onClick)
-    }
-  },
   // Signale au serveur que la carte est visible depuis ~1 s (génération à la demande),
   // et prévient quand elle quitte l'écran (annulation du job encore en attente).
   Need: {
@@ -240,5 +216,15 @@ if (process.env.NODE_ENV === "development") {
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch((err) => console.warn("sw:", err))
+  })
+}
+
+// Ferme les menus <details> (ex. menu ... d'une carte) quand on clique à côté.
+if (!window.__scrollcardsDetailsDismiss) {
+  window.__scrollcardsDetailsDismiss = true
+  document.addEventListener("click", (e) => {
+    document.querySelectorAll("details[open]").forEach((d) => {
+      if (!d.contains(e.target)) d.removeAttribute("open")
+    })
   })
 }

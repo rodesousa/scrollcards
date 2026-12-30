@@ -315,7 +315,8 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     assert has_element?(view, "#desktop-settings-btn")
     assert has_element?(view, "#desktop-delete-btn")
     assert has_element?(view, "#desktop-fullscreen-btn")
-    assert has_element?(view, "#desktop-download-btn")
+    assert has_element?(view, "#desktop-random-avatar-btn")
+    refute has_element?(view, "#desktop-download-btn")
     assert length(content_articles(view)) == 1
     assert render(view) =~ "1 sur 3"
 

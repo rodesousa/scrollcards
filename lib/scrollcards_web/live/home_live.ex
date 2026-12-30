@@ -1298,16 +1298,18 @@ defmodule ScrollcardsWeb.HomeLive do
             else: "w-full"
           )
         ]}>
-          <div :if={@desktop} class="relative flex items-center justify-between px-1">
+          <div :if={@desktop} class="relative flex flex-col gap-3 px-1">
+            <div class="flex items-center">
+              <Layouts.user_menu
+                current_scope={@current_user}
+                user_menu_open={@user_menu_open}
+                menu_align="left"
+              />
+            </div>
             <span class="flex items-center gap-2">
               <span class="size-3 rounded-full bg-emerald-400"></span>
               <span class="text-sm font-semibold tracking-tight text-zinc-100">Scrollcards</span>
             </span>
-            <Layouts.user_menu
-              current_scope={@current_user}
-              user_menu_open={@user_menu_open}
-              menu_align="left"
-            />
           </div>
 
           <form
@@ -1415,10 +1417,21 @@ defmodule ScrollcardsWeb.HomeLive do
           <%= if @desktop do %>
             <div
               id="desktop-topbar"
-              class="mb-3 flex items-center justify-between border-b border-white/10 pb-3"
+              class="mb-3 flex items-center justify-between gap-3 border-b border-white/10 pb-3"
             >
-              <span class="text-xs tracking-widest text-zinc-500 uppercase">Main</span>
-              <div class="flex items-center gap-1">
+              <span class="min-w-0 flex-1 truncate text-xs text-zinc-500">
+                <%= if @selected do %>
+                  {@selected.name} ·
+                  <%= if @selected.kind == "fiches" do %>
+                    {@total_fiches} fiche(s)
+                  <% else %>
+                    {min(@card_index + 1, max(@contenus_total, 1))} sur {@contenus_total}
+                  <% end %>
+                <% else %>
+                  <span class="tracking-widest uppercase">Main</span>
+                <% end %>
+              </span>
+              <div class="flex shrink-0 items-center gap-1">
                 <button
                   :if={@selected}
                   id="desktop-items-btn"
@@ -1441,15 +1454,15 @@ defmodule ScrollcardsWeb.HomeLive do
                   <.icon name="hero-plus" class="size-5" />
                 </button>
                 <button
-                  :if={@selected}
-                  id="desktop-settings-btn"
+                  :if={@selected && @selected.kind != "flux"}
+                  id="desktop-random-avatar-btn"
                   type="button"
-                  phx-click="open_settings"
+                  phx-click="random_avatar"
                   class="flex size-9 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/5 hover:text-zinc-100"
-                  title="Réglages"
-                  aria-label="Réglages"
+                  title="Changer l'avatar de la pastille"
+                  aria-label="Changer l'avatar de la pastille"
                 >
-                  <.icon name="hero-cog-6-tooth" class="size-5" />
+                  <.icon name="hero-photo" class="size-5" />
                 </button>
                 <button
                   :if={@selected}
@@ -1473,44 +1486,22 @@ defmodule ScrollcardsWeb.HomeLive do
                   <.icon name="hero-arrows-pointing-out" class="size-5" />
                 </button>
                 <button
-                  id="desktop-download-btn"
+                  :if={@selected}
+                  id="desktop-settings-btn"
                   type="button"
-                  phx-hook="DownloadCard"
+                  phx-click="open_settings"
                   class="flex size-9 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/5 hover:text-zinc-100"
-                  title="Télécharger"
-                  aria-label="Télécharger"
+                  title="Réglages"
+                  aria-label="Réglages"
                 >
-                  <.icon name="hero-arrow-down-tray" class="size-5" />
+                  <.icon name="hero-cog-6-tooth" class="size-5" />
                 </button>
               </div>
             </div>
           <% end %>
 
           <%= if @selected do %>
-            <%= if @desktop do %>
-              <div
-                id="desktop-breadcrumb"
-                class="mb-3 flex items-center justify-between gap-2 text-xs text-zinc-500"
-              >
-                <span class="truncate">
-                  {@selected.name} ·
-                  <%= if @selected.kind == "fiches" do %>
-                    {@total_fiches} fiche(s)
-                  <% else %>
-                    {min(@card_index + 1, max(@contenus_total, 1))} sur {@contenus_total}
-                  <% end %>
-                </span>
-                <button
-                  type="button"
-                  id="desktop-breadcrumb-menu"
-                  phx-click="open_items"
-                  class="flex size-8 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/5 hover:text-zinc-100"
-                  aria-label="Actions"
-                >
-                  <.icon name="hero-ellipsis-horizontal" class="size-5" />
-                </button>
-              </div>
-            <% else %>
+            <%= if not @desktop do %>
               <div
                 id="pastille-meta"
                 class="mx-auto mb-3 flex w-full max-w-[68rem] items-center justify-between gap-2 px-1 text-xs text-zinc-500"
