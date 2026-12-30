@@ -371,12 +371,9 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     assert has_element?(view, "#desktop-fullscreen-btn")
     refute has_element?(view, "#desktop-random-avatar-btn")
     refute has_element?(view, "#desktop-download-btn")
-    assert length(content_articles(view)) == 1
-    assert render(view) =~ "1 sur 3"
-
-    view |> element("#card-next") |> render_click()
-    assert render(view) =~ "2 sur 3"
-    assert render(view) =~ "Titre 1"
+    assert length(content_articles(view)) == 3
+    assert render(view) =~ "3 contenu(s)"
+    refute has_element?(view, "#card-next")
 
     view |> element("#user-menu-btn") |> render_click()
     assert has_element?(view, "#user-menu")
@@ -386,7 +383,7 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     # ?contenu=<id> affiche directement ce contenu dans le carrousel
     target = Enum.at(contenus, 2)
     render_patch(view, ~p"/?pastille=#{p1.id}&contenu=#{target.id}")
-    assert render(view) =~ "3 sur 3"
+    assert has_element?(view, "#contenu-#{target.id}")
     assert render(view) =~ "Titre 2"
 
     view |> form("#source-search-form", q: "Deux") |> render_change()

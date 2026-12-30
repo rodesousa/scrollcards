@@ -35,11 +35,9 @@ defmodule ScrollcardsWeb.HomeLive do
       |> assign(:pending_count, 0)
       |> assign(:total_fiches, 0)
       |> assign(:items_list, nil)
-      |> assign(:focus_contenu, nil)
       |> assign(:search_states, %{})
       |> assign(:provenances, %{})
       |> assign(:desktop, false)
-      |> assign(:card_index, 0)
       |> assign(:source_query, "")
       |> assign(:settings, nil)
       |> assign(:form_more, more_form())
@@ -120,15 +118,6 @@ defmodule ScrollcardsWeb.HomeLive do
 
   def handle_event("search_sources", %{"q" => query}, socket) do
     {:noreply, assign(socket, :source_query, to_string(query))}
-  end
-
-  def handle_event("card_prev", _params, socket) do
-    {:noreply, assign(socket, :card_index, max(socket.assigns.card_index - 1, 0))}
-  end
-
-  def handle_event("card_next", _params, socket) do
-    max_index = max(socket.assigns.contenus_total - 1, 0)
-    {:noreply, assign(socket, :card_index, min(socket.assigns.card_index + 1, max_index))}
   end
 
   def handle_event("open_contenu", %{"id" => id}, socket) do
@@ -695,46 +684,28 @@ defmodule ScrollcardsWeb.HomeLive do
     socket
     |> assign(:selected, %{id: id})
     |> assign(:contenu_playing, MapSet.new())
-    |> assign(:card_index, 0)
     |> assign(:contenus_limit, @contenus_page_size)
     |> load_selected()
   end
-
-  defp current_contenu(contenus, index) when is_list(contenus) and is_integer(index) do
-    Enum.at(contenus, index)
-  end
-
-  defp current_contenu(_, _), do: nil
 
   defp assign_focus_contenu(socket, contenu_param) do
     contenu_id = parse_id(contenu_param)
 
     with %Content.Pastille{id: pastille_id, kind: kind}
          when kind != "fiches" and not is_nil(contenu_id) <- socket.assigns.selected,
-         %Content.Contenu{} = contenu <- Content.get_contenu(pastille_id, contenu_id) do
-      socket = assign(socket, :focus_contenu, contenu)
+         %Content.Contenu{} <- Content.get_contenu(pastille_id, contenu_id),
+         index when is_integer(index) <- Content.contenu_index(pastille_id, contenu_id) do
+      limit = max(socket.assigns.contenus_limit, index + 1)
 
-      case Content.contenu_index(pastille_id, contenu_id) do
-        nil ->
-          socket
-
-        index ->
-          if socket.assigns.desktop do
-            assign(socket, :card_index, index)
-          else
-            limit = max(socket.assigns.contenus_limit, index + 1)
-
-            if limit > socket.assigns.contenus_limit do
-              socket
-              |> assign(:contenus_limit, limit)
-              |> assign(:contenus, Content.list_contenus(pastille_id, limit: limit, offset: 0))
-            else
-              socket
-            end
-          end
+      if limit > socket.assigns.contenus_limit do
+        socket
+        |> assign(:contenus_limit, limit)
+        |> assign(:contenus, Content.list_contenus(pastille_id, limit: limit, offset: 0))
+      else
+        socket
       end
     else
-      _ -> assign(socket, :focus_contenu, nil)
+      _ -> socket
     end
   end
 
@@ -759,25 +730,13 @@ defmodule ScrollcardsWeb.HomeLive do
         pastille = Content.get_pastille!(user_id, id)
         contenus_total = if pastille.kind != "fiches", do: Content.count_contenus(id), else: 0
 
-        limit =
-          if socket.assigns.desktop and pastille.kind != "fiches" do
-            max(contenus_total, 1)
-          else
-            socket.assigns.contenus_limit
-          end
+        limit = socket.assigns.contenus_limit
 
         contenus =
           if pastille.kind != "fiches" do
             Content.list_contenus(id, limit: limit, offset: 0)
           else
             []
-          end
-
-        card_index =
-          if pastille.kind == "fiches" do
-            0
-          else
-            min(socket.assigns.card_index, max(contenus_total - 1, 0))
           end
 
         search_states =
@@ -790,7 +749,6 @@ defmodule ScrollcardsWeb.HomeLive do
         |> assign(:selected, pastille)
         |> assign(:contenus_total, contenus_total)
         |> assign(:contenus_limit, limit)
-        |> assign(:card_index, card_index)
         |> assign(:contenus, contenus)
         |> assign(:search_states, search_states)
         |> assign(:provenances, provenances)
@@ -1491,7 +1449,7 @@ defmodule ScrollcardsWeb.HomeLive do
                   <%= if @selected.kind == "fiches" do %>
                     {@total_fiches} fiche(s)
                   <% else %>
-                    {min(@card_index + 1, max(@contenus_total, 1))} sur {@contenus_total}
+                    {@contenus_total} contenu(s)
                   <% end %>
                 <% else %>
                   <span class="tracking-widest uppercase">Main</span>
@@ -1790,75 +1748,31 @@ defmodule ScrollcardsWeb.HomeLive do
                 <% end %>
               </div>
             <% true -> %>
-              <%= if @desktop do %>
-                <div id="desktop-reader" class="mx-auto flex w-full max-w-[68rem] flex-col gap-4 pb-8">
-                  <div class="flex items-center justify-between">
-                    <button
-                      type="button"
-                      id="card-prev"
-                      phx-click="card_prev"
-                      class="flex size-9 items-center justify-center rounded-full border border-white/10 bg-white/5 text-zinc-300 transition hover:bg-white/10"
-                      aria-label="Contenu précédent"
-                    >
-                      <.icon name="hero-chevron-left" class="size-4" />
-                    </button>
-                    <span id="desktop-card-progress" class="text-xs text-zinc-500">
-                      {@card_index + 1} sur {@contenus_total}
-                    </span>
-                    <button
-                      type="button"
-                      id="card-next"
-                      phx-click="card_next"
-                      class="flex size-9 items-center justify-center rounded-full border border-white/10 bg-white/5 text-zinc-300 transition hover:bg-white/10"
-                      aria-label="Contenu suivant"
-                    >
-                      <.icon name="hero-chevron-right" class="size-4" />
-                    </button>
-                  </div>
-
-                  <div :if={@contenus == []} class="mt-16 text-center text-sm text-zinc-500">
-                    Aucun contenu pour l'instant.
-                  </div>
-
-                  <%= if (c = current_contenu(@contenus, @card_index)) do %>
-                    <.contenu_card
-                      c={c}
-                      playing={@contenu_playing}
-                      tabs={@contenu_tabs}
-                      fig_pending={@contenu_fig_pending}
-                      search_states={@search_states}
-                      provenances={@provenances}
-                      desktop={true}
-                    />
-                  <% end %>
+              <div id="contenus" class="mx-auto flex w-full max-w-[68rem] flex-col gap-4 pb-8">
+                <div :if={@contenus == []} class="mt-16 text-center text-sm text-zinc-500">
+                  Aucun contenu pour l'instant.
                 </div>
-              <% else %>
-                <div id="contenus" class="mx-auto flex w-full max-w-[68rem] flex-col gap-4 pb-8">
-                  <div :if={@contenus == []} class="mt-16 text-center text-sm text-zinc-500">
-                    Aucun contenu pour l'instant.
-                  </div>
 
-                  <.contenu_card
-                    :for={c <- @contenus}
-                    c={c}
-                    playing={@contenu_playing}
-                    tabs={@contenu_tabs}
-                    fig_pending={@contenu_fig_pending}
-                    search_states={@search_states}
-                    provenances={@provenances}
-                  />
+                <.contenu_card
+                  :for={c <- @contenus}
+                  c={c}
+                  playing={@contenu_playing}
+                  tabs={@contenu_tabs}
+                  fig_pending={@contenu_fig_pending}
+                  search_states={@search_states}
+                  provenances={@provenances}
+                />
 
-                  <div
-                    :if={@contenus != [] and length(@contenus) < @contenus_total}
-                    id="contenus-more"
-                    phx-hook="LoadMore"
-                    aria-hidden="true"
-                    class="flex h-10 items-center justify-center"
-                  >
-                    <span class="size-1.5 animate-pulse rounded-full bg-zinc-600"></span>
-                  </div>
+                <div
+                  :if={@contenus != [] and length(@contenus) < @contenus_total}
+                  id="contenus-more"
+                  phx-hook="LoadMore"
+                  aria-hidden="true"
+                  class="flex h-10 items-center justify-center"
+                >
+                  <span class="size-1.5 animate-pulse rounded-full bg-zinc-600"></span>
                 </div>
-              <% end %>
+              </div>
           <% end %>
         </main>
       </div>
