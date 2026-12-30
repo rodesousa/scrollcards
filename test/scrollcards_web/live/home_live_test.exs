@@ -144,6 +144,49 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     assert render(fallback) =~ "Contenu de la premiere"
   end
 
+  test "le compteur de fiches ouvre la liste des fiches avec suppression", %{conn: conn} do
+    user = user()
+
+    {:ok, pastille} =
+      Content.create_pastille(user, %{kind: "fiches", status: "prete", name: "Fiches test"})
+
+    {:ok, f1} =
+      Content.create_fiche(pastille, %{
+        question: "Question un",
+        reponse: "Reponse un",
+        position: 0
+      })
+
+    {:ok, _f2} =
+      Content.create_fiche(pastille, %{
+        question: "Question deux",
+        reponse: "Reponse deux",
+        position: 1
+      })
+
+    conn = login(conn, user)
+    {:ok, view, _html} = live(conn, ~p"/?pastille=#{pastille.id}")
+
+    view |> element("#fiches-btn") |> render_click()
+
+    assert has_element?(view, "#modal-fiches")
+    assert has_element?(view, "#fiche-item-#{f1.id}")
+    assert render(view) =~ "Question deux"
+
+    # Les réglages ne listent plus les fiches
+    view |> element("#fiches-x") |> render_click()
+    view |> element("#settings-btn") |> render_click()
+    refute has_element?(view, "#settings-items")
+    view |> element("#settings-x") |> render_click()
+
+    view |> element("#fiches-btn") |> render_click()
+    view |> element("#supprimer-fiche-#{f1.id}") |> render_click()
+
+    refute has_element?(view, "#fiche-item-#{f1.id}")
+    assert render(view) =~ "Question deux"
+    assert Content.fiches_count(pastille.id) == 1
+  end
+
   test "le lien saisi à la création d'un contenu est transmis au job", %{conn: conn} do
     user = user()
     conn = login(conn, user)
