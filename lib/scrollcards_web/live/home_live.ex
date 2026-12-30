@@ -1397,18 +1397,41 @@ defmodule ScrollcardsWeb.HomeLive do
             else: "w-full"
           )
         ]}>
-          <div :if={@desktop} class="relative flex flex-col gap-3 px-1">
-            <div class="flex items-center">
-              <Layouts.user_menu
-                current_scope={@current_user}
-                user_menu_open={@user_menu_open}
-                menu_align="left"
+          <div :if={@desktop} class="flex items-center gap-2 px-1">
+            <span class="size-3 rounded-full bg-emerald-400"></span>
+            <span class="text-sm font-semibold tracking-tight text-zinc-100">Scrollcards</span>
+          </div>
+
+          <div :if={@desktop} class="flex flex-col items-end gap-1.5 px-1">
+            <div class="flex items-center gap-2">
+              <img
+                src={Layouts.user_avatar(@current_user)}
+                alt=""
+                class="size-8 rounded-full border border-white/10 object-cover"
               />
+              <button
+                type="button"
+                id="user-avatar-random"
+                phx-click="random_user_avatar"
+                class="rounded-full bg-white/5 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:bg-white/10"
+              >
+                Aléatoire
+              </button>
             </div>
-            <span class="flex items-center gap-2">
-              <span class="size-3 rounded-full bg-emerald-400"></span>
-              <span class="text-sm font-semibold tracking-tight text-zinc-100">Scrollcards</span>
-            </span>
+            <form action="/logout" method="post">
+              <input
+                type="hidden"
+                name="_csrf_token"
+                value={Plug.CSRFProtection.get_csrf_token()}
+              />
+              <button
+                type="submit"
+                id="user-logout"
+                class="text-[11px] text-zinc-500 transition hover:text-zinc-200"
+              >
+                Déconnexion
+              </button>
+            </form>
           </div>
 
           <form
@@ -1551,17 +1574,6 @@ defmodule ScrollcardsWeb.HomeLive do
                   aria-label="Ajouter une source"
                 >
                   <.icon name="hero-plus" class="size-5" />
-                </button>
-                <button
-                  :if={@selected && @selected.kind != "flux"}
-                  id="desktop-random-avatar-btn"
-                  type="button"
-                  phx-click="random_avatar"
-                  class="flex size-9 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/5 hover:text-zinc-100"
-                  title="Changer l'avatar de la pastille"
-                  aria-label="Changer l'avatar de la pastille"
-                >
-                  <.icon name="hero-photo" class="size-5" />
                 </button>
                 <button
                   :if={@selected}

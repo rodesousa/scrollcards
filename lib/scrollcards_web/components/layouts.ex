@@ -12,9 +12,9 @@ defmodule ScrollcardsWeb.Layouts do
   embed_templates "layouts/*"
 
   # Avatar du compte : identicon enregistré, sinon dérivé de l'email.
-  defp user_avatar(%{avatar_url: url}) when is_binary(url) and url != "", do: url
-  defp user_avatar(%{email: email}) when is_binary(email), do: Scrollcards.Avatar.identicon(email)
-  defp user_avatar(_), do: nil
+  def user_avatar(%{avatar_url: url}) when is_binary(url) and url != "", do: url
+  def user_avatar(%{email: email}) when is_binary(email), do: Scrollcards.Avatar.identicon(email)
+  def user_avatar(_), do: nil
 
   @doc """
     Renders your app layout.
