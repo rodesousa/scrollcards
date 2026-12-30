@@ -308,6 +308,8 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     render_hook(view, "viewport", %{"desktop" => true})
 
     assert has_element?(view, "#desktop-topbar")
+    refute has_element?(view, "header")
+    assert has_element?(view, "#user-menu-btn")
     assert has_element?(view, "#source-search-form")
     assert has_element?(view, "#desktop-items-btn")
     assert has_element?(view, "#desktop-settings-btn")

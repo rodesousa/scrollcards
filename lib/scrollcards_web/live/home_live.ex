@@ -1280,7 +1280,12 @@ defmodule ScrollcardsWeb.HomeLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_user} user_menu_open={@user_menu_open}>
+    <Layouts.app
+      flash={@flash}
+      current_scope={@current_user}
+      user_menu_open={@user_menu_open}
+      hide_header={@desktop}
+    >
       <div id="viewport-hook" phx-hook="Viewport" class="hidden"></div>
 
       <div class={[
@@ -1288,11 +1293,21 @@ defmodule ScrollcardsWeb.HomeLive do
         if(@desktop, do: "mx-auto flex max-w-[1180px] items-start gap-6", else: "")
       ]}>
         <div class={[
-          if(@desktop, do: "sticky top-4 flex w-64 shrink-0 flex-col gap-3", else: "w-full")
+          if(@desktop,
+            do: "desktop-sidebar sticky top-3 flex w-64 shrink-0 flex-col gap-3",
+            else: "w-full"
+          )
         ]}>
-          <div :if={@desktop} class="flex items-center gap-2 px-1">
-            <span class="size-3 rounded-full bg-emerald-400"></span>
-            <span class="text-sm font-semibold tracking-tight text-zinc-100">Scrollcards</span>
+          <div :if={@desktop} class="relative flex items-center justify-between px-1">
+            <span class="flex items-center gap-2">
+              <span class="size-3 rounded-full bg-emerald-400"></span>
+              <span class="text-sm font-semibold tracking-tight text-zinc-100">Scrollcards</span>
+            </span>
+            <Layouts.user_menu
+              current_scope={@current_user}
+              user_menu_open={@user_menu_open}
+              menu_align="left"
+            />
           </div>
 
           <form
@@ -1318,7 +1333,7 @@ defmodule ScrollcardsWeb.HomeLive do
             data-selected={selected_id(@selected)}
             class={[
               if(@desktop,
-                do: "flex max-h-[calc(100vh-16rem)] flex-col gap-1 overflow-y-auto pr-1",
+                do: "flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pr-1",
                 else: "flex items-start gap-4 overflow-x-auto px-1 pt-1 pb-4"
               )
             ]}
@@ -1390,7 +1405,7 @@ defmodule ScrollcardsWeb.HomeLive do
             id="add-source-btn"
             type="button"
             phx-click="menu"
-            class="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-white/20 px-3 py-2.5 text-xs text-zinc-400 transition hover:border-emerald-400/50 hover:text-emerald-300"
+            class="flex w-full shrink-0 items-center justify-center gap-2 rounded-2xl border border-dashed border-white/20 px-3 py-2.5 text-xs text-zinc-400 transition hover:border-emerald-400/50 hover:text-emerald-300"
           >
             + Ajouter une source
           </button>

@@ -38,66 +38,24 @@ defmodule ScrollcardsWeb.Layouts do
 
   attr :user_menu_open, :boolean, default: false, doc: "whether the account menu is open"
 
+  attr :hide_header, :boolean,
+    default: false,
+    doc: "hide the top header (desktop shell renders its own sidebar)"
+
   slot :inner_block, required: true
 
   def app(assigns) do
     ~H"""
     <div class="min-h-dvh bg-zinc-950 text-zinc-100 antialiased">
-      <header class="mx-auto flex w-full max-w-md items-center justify-between px-5 pt-5 pb-2 lg:max-w-none lg:px-6 lg:pt-6">
+      <header
+        :if={not @hide_header}
+        class="mx-auto flex w-full max-w-md items-center justify-between px-5 pt-5 pb-2 lg:max-w-none lg:px-6 lg:pt-6"
+      >
         <a href="/" class="flex items-center gap-2 text-sm font-semibold tracking-tight text-zinc-200">
           <span class="inline-block size-2 rounded-full bg-emerald-400"></span> scrollcards
         </a>
         <div class="relative flex items-center gap-3 text-xs text-zinc-500">
-          <%= if @current_scope do %>
-            <button
-              type="button"
-              id="user-menu-btn"
-              phx-click="toggle_user_menu"
-              aria-label="Menu du compte"
-              class="flex size-9 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-white/5 transition hover:ring-2 hover:ring-emerald-400/30"
-            >
-              <img src={user_avatar(@current_scope)} alt="" class="size-full object-cover" />
-            </button>
-
-            <div
-              :if={@user_menu_open}
-              id="user-menu"
-              phx-click-away="close_user_menu"
-              class="absolute top-11 right-0 z-40 w-64 rounded-2xl border border-white/10 bg-zinc-900 p-3 shadow-2xl"
-            >
-              <div class="flex items-center gap-3">
-                <span class="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-white/5">
-                  <img src={user_avatar(@current_scope)} alt="" class="size-full object-cover" />
-                </span>
-                <div class="min-w-0">
-                  <p class="truncate text-xs font-medium text-zinc-200">{@current_scope.email}</p>
-                  <button
-                    type="button"
-                    id="user-avatar-random"
-                    phx-click="random_user_avatar"
-                    class="mt-1.5 rounded-full bg-white/5 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:bg-white/10"
-                  >
-                    Aléatoire
-                  </button>
-                </div>
-              </div>
-
-              <form action="/logout" method="post" class="mt-3 border-t border-white/10 pt-3">
-                <input
-                  type="hidden"
-                  name="_csrf_token"
-                  value={Plug.CSRFProtection.get_csrf_token()}
-                />
-                <button
-                  type="submit"
-                  id="user-logout"
-                  class="w-full rounded-xl px-3 py-2 text-left text-xs text-zinc-400 transition hover:bg-white/5 hover:text-zinc-200"
-                >
-                  Déconnexion
-                </button>
-              </form>
-            </div>
-          <% end %>
+          <.user_menu current_scope={@current_scope} user_menu_open={@user_menu_open} />
         </div>
       </header>
 
@@ -107,6 +65,68 @@ defmodule ScrollcardsWeb.Layouts do
 
       <.flash_group flash={@flash} />
     </div>
+    """
+  end
+
+  attr :current_scope, :map, default: nil
+  attr :user_menu_open, :boolean, default: false
+  attr :menu_align, :string, default: "right"
+
+  def user_menu(assigns) do
+    ~H"""
+    <%= if @current_scope do %>
+      <button
+        type="button"
+        id="user-menu-btn"
+        phx-click="toggle_user_menu"
+        aria-label="Menu du compte"
+        class="flex size-9 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-white/5 transition hover:ring-2 hover:ring-emerald-400/30"
+      >
+        <img src={user_avatar(@current_scope)} alt="" class="size-full object-cover" />
+      </button>
+
+      <div
+        :if={@user_menu_open}
+        id="user-menu"
+        phx-click-away="close_user_menu"
+        class={[
+          "absolute top-11 z-40 w-64 rounded-2xl border border-white/10 bg-zinc-900 p-3 shadow-2xl",
+          if(@menu_align == "left", do: "left-0", else: "right-0")
+        ]}
+      >
+        <div class="flex items-center gap-3">
+          <span class="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-white/5">
+            <img src={user_avatar(@current_scope)} alt="" class="size-full object-cover" />
+          </span>
+          <div class="min-w-0">
+            <p class="truncate text-xs font-medium text-zinc-200">{@current_scope.email}</p>
+            <button
+              type="button"
+              id="user-avatar-random"
+              phx-click="random_user_avatar"
+              class="mt-1.5 rounded-full bg-white/5 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:bg-white/10"
+            >
+              Aléatoire
+            </button>
+          </div>
+        </div>
+
+        <form action="/logout" method="post" class="mt-3 border-t border-white/10 pt-3">
+          <input
+            type="hidden"
+            name="_csrf_token"
+            value={Plug.CSRFProtection.get_csrf_token()}
+          />
+          <button
+            type="submit"
+            id="user-logout"
+            class="w-full rounded-xl px-3 py-2 text-left text-xs text-zinc-400 transition hover:bg-white/5 hover:text-zinc-200"
+          >
+            Déconnexion
+          </button>
+        </form>
+      </div>
+    <% end %>
     """
   end
 

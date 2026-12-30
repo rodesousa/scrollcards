@@ -103,3 +103,25 @@
 [data-phx-session], [data-phx-teleported-src] { display: contents }
 
 /* This file is for your main application CSS */
+
+/* Sidebar desktop : hauteur bornée à l'écran, la liste des sources scrolle */
+.desktop-sidebar {
+  max-height: calc(100vh - 1.5rem);
+}
+
+/* Champs de formulaire (<.input>) : garde le textarea/input dans la largeur du champ */
+.fieldset {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fieldset > label {
+  display: block;
+  min-width: 0;
+}
+
+.fieldset > label > textarea,
+.fieldset > label > input {
+  max-width: 100%;
+}
