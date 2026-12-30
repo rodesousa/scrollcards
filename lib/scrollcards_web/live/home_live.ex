@@ -963,6 +963,11 @@ defmodule ScrollcardsWeb.HomeLive do
   defp rating_atom("easy"), do: {:ok, :easy}
   defp rating_atom(_), do: :error
 
+  defp kind_border_class("contenu"), do: "border-emerald-400/30"
+  defp kind_border_class("flux"), do: "border-sky-400/30"
+  defp kind_border_class("fiches"), do: "border-violet-400/30"
+  defp kind_border_class(_), do: "border-white/10"
+
   defp format_ajout(%DateTime{} = dt), do: Calendar.strftime(dt, "%d/%m/%Y %H:%M")
   defp format_ajout(%NaiveDateTime{} = dt), do: Calendar.strftime(dt, "%d/%m/%Y %H:%M")
   defp format_ajout(_), do: ""
@@ -1060,6 +1065,7 @@ defmodule ScrollcardsWeb.HomeLive do
   attr :search_states, :map, default: %{}
   attr :provenances, :map, default: %{}
   attr :focus, :boolean, default: false
+  attr :kind, :string, default: "contenu"
   attr :desktop, :boolean, default: false
 
   defp contenu_card(assigns) do
@@ -1069,7 +1075,10 @@ defmodule ScrollcardsWeb.HomeLive do
       phx-hook="Need"
       data-id={@c.id}
       data-kind="contenu"
-      class="rounded-3xl border border-white/10 bg-white/[0.03] p-5 lg:p-6"
+      class={[
+        "rounded-3xl border bg-white/[0.03] p-5 lg:p-6",
+        kind_border_class(@kind)
+      ]}
     >
       <div
         :if={@focus}
@@ -1699,7 +1708,10 @@ defmodule ScrollcardsWeb.HomeLive do
                     id="fiche-card"
                     phx-hook="Swipe"
                     data-swipe={if @revealed, do: "enabled", else: "off"}
-                    class="flex min-h-[52dvh] flex-col rounded-3xl border border-white/10 bg-gradient-to-b from-white/[0.07] to-white/[0.02] p-6"
+                    class={[
+                      "flex min-h-[52dvh] flex-col rounded-3xl border bg-gradient-to-b from-white/[0.07] to-white/[0.02] p-6",
+                      kind_border_class("fiches")
+                    ]}
                   >
                     <span class="text-[11px] font-medium tracking-widest text-emerald-300/80 uppercase">
                       Question
@@ -1822,6 +1834,7 @@ defmodule ScrollcardsWeb.HomeLive do
                   search_states={@search_states}
                   provenances={@provenances}
                   focus={@focus_contenu != nil and @focus_contenu.id == c.id}
+                  kind={@selected.kind}
                 />
 
                 <div

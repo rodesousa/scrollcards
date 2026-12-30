@@ -401,6 +401,26 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     refute has_element?(view, "#pastille-#{p1.id}")
   end
 
+  test "la bordure des cartes dépend du type de pastille", %{conn: conn} do
+    user = user()
+    {:ok, cp} = Content.create_pastille(user, %{kind: "contenu", status: "prete", name: "C"})
+    {:ok, cc} = Content.create_contenu(cp, %{title: "T", body: "b", position: 0})
+    {:ok, fp} = Content.create_pastille(user, %{kind: "flux", status: "prete", name: "F"})
+    {:ok, fc} = Content.create_contenu(fp, %{title: "TF", body: "b", position: 0})
+    {:ok, qp} = Content.create_pastille(user, %{kind: "fiches", status: "prete", name: "Q"})
+    {:ok, _} = Content.create_fiche(qp, %{question: "Q?", reponse: "R", position: 0})
+    conn = login(conn, user)
+
+    {:ok, view, _} = live(conn, ~p"/?pastille=#{cp.id}")
+    assert view |> element("#contenu-#{cc.id}") |> render() =~ "border-emerald-400/30"
+
+    {:ok, view2, _} = live(conn, ~p"/?pastille=#{fp.id}")
+    assert view2 |> element("#contenu-#{fc.id}") |> render() =~ "border-sky-400/30"
+
+    {:ok, view3, _} = live(conn, ~p"/?pastille=#{qp.id}")
+    assert view3 |> element("#fiche-zone") |> render() =~ "border-violet-400/30"
+  end
+
   test "sur PC le bouton + n'apparaît que pour ajouter une fiche en mode question", %{conn: conn} do
     user = user()
 
