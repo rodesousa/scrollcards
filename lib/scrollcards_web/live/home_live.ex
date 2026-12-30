@@ -497,6 +497,54 @@ defmodule ScrollcardsWeb.HomeLive do
     end
   end
 
+  def handle_event("open_new_fiche", _params, socket) do
+    case socket.assigns.selected do
+      %Content.Pastille{kind: "fiches"} ->
+        {:noreply,
+         socket
+         |> assign(:modal, :nouvelle_fiche)
+         |> assign(
+           :form_fiche_manuelle,
+           to_form(%{"question" => "", "reponse" => ""}, as: :fiche_manuelle)
+         )}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event(
+        "submit_new_fiche",
+        %{"fiche_manuelle" => %{"question" => question, "reponse" => reponse}},
+        socket
+      ) do
+    question = String.trim(to_string(question))
+    reponse = String.trim(to_string(reponse))
+
+    with %Content.Pastille{kind: "fiches"} = pastille <- socket.assigns.selected,
+         true <- question != "" and reponse != "" do
+      position =
+        pastille.id
+        |> Content.list_fiches()
+        |> Enum.map(&(&1.position || 0))
+        |> Enum.max(fn -> -1 end)
+        |> Kernel.+(1)
+
+      {:ok, _fiche} =
+        Content.create_fiche(pastille, %{
+          question: question,
+          reponse: reponse,
+          position: position,
+          status: "prete"
+        })
+
+      {:noreply, socket |> assign(:modal, nil) |> load_selected()}
+    else
+      _ ->
+        {:noreply, put_flash(socket, :error, "Question et réponse obligatoires.")}
+    end
+  end
+
   def handle_event("submit_ca", %{"ca" => params}, socket) do
     user = socket.assigns.current_user
     contenu = socket.assigns.cible
@@ -587,6 +635,10 @@ defmodule ScrollcardsWeb.HomeLive do
     |> assign(:flux_mode, "youtube")
     |> assign(:form_ca, to_form(%{"name" => "", "prompt" => ""}, as: :ca))
     |> assign(:form_recherche, to_form(%{"name" => "", "prompt" => ""}, as: :recherche))
+    |> assign(
+      :form_fiche_manuelle,
+      to_form(%{"question" => "", "reponse" => ""}, as: :fiche_manuelle)
+    )
   end
 
   defp parse_id(nil), do: nil
@@ -1071,6 +1123,14 @@ defmodule ScrollcardsWeb.HomeLive do
           </span>
 
           <div class="flex shrink-0 items-center gap-1">
+            <button
+              :if={@selected.kind == "fiches"}
+              id="new-fiche-btn"
+              phx-click="open_new_fiche"
+              class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-emerald-300"
+            >
+              + Fiche
+            </button>
             <button
               :if={@selected.kind in ["fiches", "contenu"]}
               id="more-btn"
@@ -1794,6 +1854,73 @@ defmodule ScrollcardsWeb.HomeLive do
                   class="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300"
                 >
                   Envoyer
+                </button>
+              </div>
+            </.form>
+          </div>
+        </div>
+      <% end %>
+
+      <%!-- Modal : ajouter une fiche à la main --%>
+      <%= if @modal == :nouvelle_fiche do %>
+        <div
+          id="modal-fiche-manuelle"
+          class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 backdrop-blur-sm sm:items-center"
+        >
+          <div
+            phx-click-away="close_modal"
+            class="w-full max-w-md rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl"
+          >
+            <div class="mb-4 flex items-start justify-between gap-3">
+              <div>
+                <h2 class="text-base font-semibold text-zinc-100">Ajouter une fiche</h2>
+                <p class="mt-0.5 text-xs text-zinc-500">Écris la question et sa réponse.</p>
+              </div>
+              <button
+                id="fiche-manuelle-x"
+                phx-click="close_modal"
+                class="rounded-full p-1.5 text-zinc-500 transition hover:bg-white/10 hover:text-zinc-200"
+              >
+                <.icon name="hero-x-mark" class="size-5" />
+              </button>
+            </div>
+
+            <.form
+              for={@form_fiche_manuelle}
+              id="fiche-manuelle-form"
+              phx-submit="submit_new_fiche"
+            >
+              <.input
+                field={@form_fiche_manuelle[:question]}
+                type="textarea"
+                label="Question"
+                required
+                placeholder="Ex. : que veut dire 'to put off' ?"
+                class={@input_class}
+              />
+              <.input
+                field={@form_fiche_manuelle[:reponse]}
+                type="textarea"
+                label="Réponse"
+                required
+                placeholder="Ex. : remettre à plus tard"
+                class={@input_class}
+              />
+              <div class="flex justify-end gap-2">
+                <button
+                  type="button"
+                  id="fiche-manuelle-cancel"
+                  phx-click="close_modal"
+                  class="rounded-xl px-4 py-2 text-sm text-zinc-400 transition hover:text-zinc-200"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  id="fiche-manuelle-submit"
+                  class="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300"
+                >
+                  Ajouter
                 </button>
               </div>
             </.form>

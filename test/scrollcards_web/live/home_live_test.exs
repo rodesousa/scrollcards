@@ -250,6 +250,32 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     assert job.inputs["web"] == true
   end
 
+  test "ajouter une fiche manuellement en mode question", %{conn: conn} do
+    user = user()
+
+    {:ok, _pastille} =
+      Content.create_pastille(user, %{kind: "fiches", status: "prete", name: "Anglais"})
+
+    pastille = hd(Content.list_pastilles(user.id))
+    conn = login(conn, user)
+    {:ok, view, _html} = live(conn, ~p"/?pastille=#{pastille.id}")
+
+    view |> element("#new-fiche-btn") |> render_click()
+    assert has_element?(view, "#modal-fiche-manuelle")
+
+    view
+    |> form("#fiche-manuelle-form",
+      fiche_manuelle: %{question: "Que veut dire to put off ?", reponse: "Remettre à plus tard"}
+    )
+    |> render_submit()
+
+    refute has_element?(view, "#modal-fiche-manuelle")
+    fiche = hd(Content.list_fiches(pastille.id))
+    assert fiche.question == "Que veut dire to put off ?"
+    assert fiche.reponse == "Remettre à plus tard"
+    assert fiche.status == "prete"
+  end
+
   test "le lien saisi à la création d'un contenu est transmis au job", %{conn: conn} do
     user = user()
     conn = login(conn, user)
