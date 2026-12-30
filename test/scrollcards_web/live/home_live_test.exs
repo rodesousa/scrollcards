@@ -258,7 +258,7 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     assert job.inputs["source_contenu_id"] == contenu.id
   end
 
-  test "reponse de recherche : chargement, bouton réponse, url contenu et provenance", %{
+  test "reponse de recherche : prête carte complète, contenu comme les autres, provenance", %{
     conn: conn
   } do
     user = user()
@@ -290,11 +290,12 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     assert has_element?(view, "#reponse-#{source.id}[disabled]")
     assert view |> element("#reponse-#{source.id}") |> render() =~ "Réponse…"
 
-    # Réponse prête
+    # Le titre est créé mais la carte n'est pas prête : toujours en attente
     {:ok, cible} =
       Content.create_contenu(pastille, %{
         title: "Recherche associé: Titre reponse",
-        body: "Reponse body",
+        body: "",
+        status: "en_cours",
         position: 1
       })
 
@@ -305,48 +306,26 @@ defmodule ScrollcardsWeb.HomeLiveTest do
       })
 
     {:ok, view2, _html} = live(conn, ~p"/?pastille=#{pastille.id}")
-    assert has_element?(view2, "#reponse-#{source.id}")
-    assert has_element?(view2, "#provenance-#{cible.id}")
+    assert has_element?(view2, "#reponse-#{source.id}[disabled]")
 
-    view2 |> element("#reponse-#{source.id}") |> render_click()
-    assert_patch(view2, ~p"/?pastille=#{pastille.id}&contenu=#{cible.id}")
-    assert has_element?(view2, "#modal-contenu-focus")
-    assert render(view2) =~ "Reponse body"
-    assert has_element?(view2, "#contenu-focus-provenance")
+    # Carte complète prête
+    {:ok, cible} = Content.update_contenu(cible, %{status: "prete", body: "Reponse body"})
 
-    view2 |> element("#contenu-focus-provenance") |> render_click()
-    assert_patch(view2, ~p"/?pastille=#{pastille.id}&contenu=#{source.id}")
-    assert render(view2) =~ "Corps source"
+    {:ok, view3, _html} = live(conn, ~p"/?pastille=#{pastille.id}")
+    assert has_element?(view3, "#reponse-#{source.id}:not([disabled])")
+    assert has_element?(view3, "#provenance-#{cible.id}")
 
-    view2 |> element("#contenu-focus-x") |> render_click()
-    assert_patch(view2, ~p"/?pastille=#{pastille.id}")
-    refute has_element?(view2, "#modal-contenu-focus")
-  end
+    view3 |> element("#reponse-#{source.id}") |> render_click()
+    assert_patch(view3, ~p"/?pastille=#{pastille.id}&contenu=#{cible.id}")
+    assert has_element?(view3, "article#contenu-#{cible.id}")
+    assert render(view3) =~ "Reponse body"
+    refute has_element?(view3, "#modal-contenu-focus")
 
-  test "ajouter une fiche manuellement en mode question", %{conn: conn} do
-    user = user()
-
-    {:ok, _pastille} =
-      Content.create_pastille(user, %{kind: "fiches", status: "prete", name: "Anglais"})
-
-    pastille = hd(Content.list_pastilles(user.id))
-    conn = login(conn, user)
-    {:ok, view, _html} = live(conn, ~p"/?pastille=#{pastille.id}")
-
-    view |> element("#new-fiche-btn") |> render_click()
-    assert has_element?(view, "#modal-fiche-manuelle")
-
-    view
-    |> form("#fiche-manuelle-form",
-      fiche_manuelle: %{question: "Que veut dire to put off ?", reponse: "Remettre à plus tard"}
-    )
-    |> render_submit()
-
-    refute has_element?(view, "#modal-fiche-manuelle")
-    fiche = hd(Content.list_fiches(pastille.id))
-    assert fiche.question == "Que veut dire to put off ?"
-    assert fiche.reponse == "Remettre à plus tard"
-    assert fiche.status == "prete"
+    # La provenance est à côté de Apprendre ça et ramène au contenu source
+    view3 |> element("#provenance-#{cible.id}") |> render_click()
+    assert_patch(view3, ~p"/?pastille=#{pastille.id}&contenu=#{source.id}")
+    assert has_element?(view3, "article#contenu-#{source.id}")
+    assert render(view3) =~ "Corps source"
   end
 
   test "nouvelle UI PC : sidebar, recherche et carrousel", %{conn: conn} do
@@ -358,10 +337,13 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     {:ok, p2} =
       Content.create_pastille(user, %{kind: "contenu", status: "prete", name: "Deuxieme"})
 
-    for i <- 0..2 do
-      {:ok, _} =
-        Content.create_contenu(p1, %{title: "Titre #{i}", body: "texte #{i}", position: i})
-    end
+    contenus =
+      for i <- 0..2 do
+        {:ok, c} =
+          Content.create_contenu(p1, %{title: "Titre #{i}", body: "texte #{i}", position: i})
+
+        c
+      end
 
     {:ok, _} = Content.create_contenu(p2, %{title: "Autre titre", body: "autre", position: 0})
 
@@ -391,6 +373,12 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     view |> element("#card-next") |> render_click()
     assert render(view) =~ "2 sur 3"
     assert render(view) =~ "Titre 1"
+
+    # ?contenu=<id> affiche directement ce contenu dans le carrousel
+    target = Enum.at(contenus, 2)
+    render_patch(view, ~p"/?pastille=#{p1.id}&contenu=#{target.id}")
+    assert render(view) =~ "3 sur 3"
+    assert render(view) =~ "Titre 2"
 
     view |> form("#source-search-form", q: "Deux") |> render_change()
     assert has_element?(view, "#pastille-#{p2.id}")

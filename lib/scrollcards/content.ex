@@ -152,23 +152,23 @@ defmodule Scrollcards.Content do
 
   @doc """
   Pour chaque contenu source d'une pastille, l'état de sa recherche web associée :
-  `:pending` si un job de recherche est encore en cours, `{:ready, cible_id}` si
-  le contenu réponse a été créé. Absent si aucune recherche n'a été lancée.
+  `:pending` si un job de recherche est encore en cours ou si le contenu réponse
+  n'est pas encore entièrement prêt, `{:ready, cible_id}` quand toute la carte
+  réponse est prête. Absent si aucune recherche n'a été lancée.
   """
   def search_states(pastille_id) do
     ready =
       from(a in ContenuAssociation,
         join: c in Contenu,
         on: c.id == a.cible_contenu_id,
-        where: c.pastille_id == ^pastille_id,
+        where: c.pastille_id == ^pastille_id and c.status == "prete",
         order_by: [asc: a.id],
         select: {a.source_contenu_id, a.cible_contenu_id}
       )
       |> Repo.all()
-      |> Map.new()
       |> Map.new(fn {source_id, cible_id} -> {source_id, {:ready, cible_id}} end)
 
-    pending_ids =
+    pending_job_ids =
       from(j in GenerationJob,
         where:
           j.pastille_id == ^pastille_id and j.kind == "contenu" and
@@ -185,9 +185,31 @@ defmodule Scrollcards.Content do
         end
       end)
 
-    Enum.reduce(pending_ids, ready, fn source_id, acc ->
+    pending_assoc_ids =
+      from(a in ContenuAssociation,
+        join: c in Contenu,
+        on: c.id == a.cible_contenu_id,
+        where: c.pastille_id == ^pastille_id and c.status != "prete",
+        select: a.source_contenu_id
+      )
+      |> Repo.all()
+
+    Enum.reduce(pending_job_ids ++ pending_assoc_ids, ready, fn source_id, acc ->
       Map.put_new(acc, source_id, :pending)
     end)
+  end
+
+  @doc "Position (0-based) d'un contenu dans sa pastille, selon l'ordre d'affichage."
+  def contenu_index(pastille_id, contenu_id) do
+    ids =
+      from(c in Contenu,
+        where: c.pastille_id == ^pastille_id,
+        order_by: [asc: c.position, asc: c.id],
+        select: c.id
+      )
+      |> Repo.all()
+
+    Enum.find_index(ids, &(&1 == contenu_id))
   end
 
   @doc "Pour chaque contenu cible, le contenu source qui est à sa provenance."

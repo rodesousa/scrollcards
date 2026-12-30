@@ -147,16 +147,6 @@ defmodule ScrollcardsWeb.HomeLive do
     end
   end
 
-  def handle_event("close_contenu_focus", _params, socket) do
-    case socket.assigns.selected do
-      %Content.Pastille{id: pastille_id} ->
-        {:noreply, push_patch(socket, to: ~p"/?pastille=#{pastille_id}")}
-
-      _ ->
-        {:noreply, socket}
-    end
-  end
-
   def handle_event("validate", _params, socket) do
     {:noreply, socket}
   end
@@ -718,17 +708,33 @@ defmodule ScrollcardsWeb.HomeLive do
   defp assign_focus_contenu(socket, contenu_param) do
     contenu_id = parse_id(contenu_param)
 
-    focus =
-      case socket.assigns.selected do
-        %Content.Pastille{id: pastille_id, kind: kind}
-        when kind != "fiches" and not is_nil(contenu_id) ->
-          Content.get_contenu(pastille_id, contenu_id)
+    with %Content.Pastille{id: pastille_id, kind: kind}
+         when kind != "fiches" and not is_nil(contenu_id) <- socket.assigns.selected,
+         %Content.Contenu{} = contenu <- Content.get_contenu(pastille_id, contenu_id) do
+      socket = assign(socket, :focus_contenu, contenu)
 
-        _ ->
-          nil
+      case Content.contenu_index(pastille_id, contenu_id) do
+        nil ->
+          socket
+
+        index ->
+          if socket.assigns.desktop do
+            assign(socket, :card_index, index)
+          else
+            limit = max(socket.assigns.contenus_limit, index + 1)
+
+            if limit > socket.assigns.contenus_limit do
+              socket
+              |> assign(:contenus_limit, limit)
+              |> assign(:contenus, Content.list_contenus(pastille_id, limit: limit, offset: 0))
+            else
+              socket
+            end
+          end
       end
-
-    assign(socket, :focus_contenu, focus)
+    else
+      _ -> assign(socket, :focus_contenu, nil)
+    end
   end
 
   defp filtered_pastilles(pastilles, query) do
@@ -1086,6 +1092,7 @@ defmodule ScrollcardsWeb.HomeLive do
   attr :fig_pending, :any, required: true
   attr :search_states, :map, default: %{}
   attr :provenances, :map, default: %{}
+  attr :focus, :boolean, default: false
   attr :desktop, :boolean, default: false
 
   defp contenu_card(assigns) do
@@ -1097,6 +1104,13 @@ defmodule ScrollcardsWeb.HomeLive do
       data-kind="contenu"
       class="rounded-3xl border border-white/10 bg-white/[0.03] p-5 lg:p-6"
     >
+      <div
+        :if={@focus}
+        id={"contenu-focus-#{@c.id}"}
+        phx-hook="ScrollIntoView"
+        class="scroll-mt-24"
+      >
+      </div>
       <h2 class="text-base leading-snug font-semibold text-zinc-100 lg:text-lg">
         {@c.title}
       </h2>
@@ -1262,19 +1276,19 @@ defmodule ScrollcardsWeb.HomeLive do
           >
             source ↗
           </a>
+        </div>
+        <div class="ml-auto flex items-center gap-2">
           <%= if prov = Map.get(@provenances, @c.id) do %>
             <button
               type="button"
               id={"provenance-#{@c.id}"}
               phx-click="open_contenu"
               phx-value-id={prov.id}
-              class="max-w-56 truncate rounded-full bg-white/5 px-2.5 py-1 text-[11px] text-zinc-400 transition hover:bg-white/10 hover:text-zinc-200"
+              class="max-w-56 truncate rounded-full bg-white/5 px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
             >
               Provenance : {prov.title}
             </button>
           <% end %>
-        </div>
-        <div class="ml-auto flex items-center gap-2">
           <%= case Map.get(@search_states, @c.id) do %>
             <% :pending -> %>
               <button
@@ -1859,6 +1873,7 @@ defmodule ScrollcardsWeb.HomeLive do
                       fig_pending={@contenu_fig_pending}
                       search_states={@search_states}
                       provenances={@provenances}
+                      focus={@focus_contenu != nil and @focus_contenu.id == c.id}
                       desktop={true}
                     />
                   <% end %>
@@ -1877,6 +1892,7 @@ defmodule ScrollcardsWeb.HomeLive do
                     fig_pending={@contenu_fig_pending}
                     search_states={@search_states}
                     provenances={@provenances}
+                    focus={@focus_contenu != nil and @focus_contenu.id == c.id}
                   />
 
                   <div
@@ -2289,73 +2305,6 @@ defmodule ScrollcardsWeb.HomeLive do
                 </button>
               </div>
             </.form>
-          </div>
-        </div>
-      <% end %>
-
-      <%!-- Modal : contenu ciblé (réponse de recherche) --%>
-      <%= if @focus_contenu do %>
-        <div
-          id="modal-contenu-focus"
-          class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 backdrop-blur-sm sm:items-center"
-        >
-          <div
-            phx-click-away="close_contenu_focus"
-            class="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-white/10 bg-zinc-900 p-5 shadow-2xl"
-          >
-            <div class="mb-3 flex items-start justify-between gap-3">
-              <h2 class="text-base font-semibold text-zinc-100">{@focus_contenu.title}</h2>
-              <button
-                id="contenu-focus-x"
-                phx-click="close_contenu_focus"
-                class="rounded-full p-1.5 text-zinc-500 transition hover:bg-white/10 hover:text-zinc-200"
-              >
-                <.icon name="hero-x-mark" class="size-5" />
-              </button>
-            </div>
-
-            <div
-              :if={@focus_contenu.body in [nil, ""]}
-              id={"need-focus-#{@focus_contenu.id}"}
-              phx-hook="Need"
-              data-id={@focus_contenu.id}
-              data-kind="contenu"
-              data-immediate="true"
-              class="flex items-center gap-2 text-xs text-zinc-500"
-            >
-              <span class="size-3 animate-spin rounded-full border-2 border-zinc-600 border-t-emerald-300"></span>
-              Génération en cours…
-            </div>
-
-            <div
-              id="contenu-focus-body"
-              class="text-sm leading-relaxed whitespace-pre-line text-zinc-300"
-            >
-              {@focus_contenu.body}
-            </div>
-
-            <div class="mt-4 flex flex-wrap items-center gap-2">
-              <a
-                :if={@focus_contenu.source_url}
-                href={@focus_contenu.source_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                class="rounded-full bg-white/5 px-3 py-1.5 text-xs text-zinc-300 transition hover:bg-white/10"
-              >
-                source ↗
-              </a>
-              <%= if prov = Map.get(@provenances, @focus_contenu.id) do %>
-                <button
-                  type="button"
-                  id="contenu-focus-provenance"
-                  phx-click="open_contenu"
-                  phx-value-id={prov.id}
-                  class="max-w-full truncate rounded-full bg-white/5 px-3 py-1.5 text-xs text-zinc-300 transition hover:bg-white/10"
-                >
-                  Provenance : {prov.title}
-                </button>
-              <% end %>
-            </div>
           </div>
         </div>
       <% end %>
