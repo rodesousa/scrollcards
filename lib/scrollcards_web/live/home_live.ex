@@ -1258,18 +1258,16 @@ defmodule ScrollcardsWeb.HomeLive do
       <% end %>
 
       <div class="mt-5 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex min-w-0 items-center gap-2">
-          <a
-            :if={@c.source_url}
-            href={@c.source_url}
-            target="_blank"
-            rel="noopener"
-            class="text-xs text-zinc-500 underline underline-offset-2 transition hover:text-zinc-300"
-          >
-            source ↗
-          </a>
-        </div>
-        <div class="ml-auto flex items-center gap-2">
+        <a
+          :if={@c.source_url}
+          href={@c.source_url}
+          target="_blank"
+          rel="noopener"
+          class="text-xs text-zinc-500 underline underline-offset-2 transition hover:text-zinc-300"
+        >
+          source ↗
+        </a>
+        <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
           <%= if prov = Map.get(@provenances, @c.id) do %>
             <button
               type="button"
@@ -1304,76 +1302,46 @@ defmodule ScrollcardsWeb.HomeLive do
               </button>
             <% _ -> %>
           <% end %>
-          <%= if @desktop do %>
-            <button
-              :if={@c.status == "prete"}
-              id={"apprendre-ca-#{@c.id}"}
-              phx-click="apprendre_ca"
-              phx-value-id={@c.id}
-              class="rounded-2xl bg-emerald-400 px-6 py-3 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300"
+          <button
+            :if={@c.status == "prete"}
+            type="button"
+            id={"apprendre-ca-#{@c.id}"}
+            phx-click="apprendre_ca"
+            phx-value-id={@c.id}
+            class="rounded-2xl bg-emerald-400 px-5 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300"
+          >
+            Apprendre ça
+          </button>
+          <details class="relative" id={"card-menu-#{@c.id}"}>
+            <summary
+              class="flex size-9 cursor-pointer list-none items-center justify-center rounded-full border border-white/10 bg-white/5 text-zinc-300 transition hover:bg-white/10"
+              aria-label="Actions"
             >
-              Apprendre ça
-            </button>
-            <details class="relative" id={"card-menu-#{@c.id}"}>
-              <summary
-                class="flex size-9 cursor-pointer list-none items-center justify-center rounded-full border border-white/10 bg-white/5 text-zinc-300 transition hover:bg-white/10"
-                aria-label="Actions"
+              <.icon name="hero-ellipsis-horizontal" class="size-5" />
+            </summary>
+            <div class="absolute right-0 bottom-11 z-10 w-48 rounded-2xl border border-white/10 bg-zinc-900 p-1.5 shadow-xl">
+              <button
+                :if={@c.status == "prete"}
+                type="button"
+                id={"chercher-internet-#{@c.id}"}
+                phx-click="chercher_internet"
+                phx-value-id={@c.id}
+                class="block w-full rounded-xl px-3 py-2 text-left text-xs text-zinc-200 transition hover:bg-white/5"
               >
-                <.icon name="hero-ellipsis-horizontal" class="size-5" />
-              </summary>
-              <div class="absolute right-0 bottom-11 z-10 w-48 rounded-2xl border border-white/10 bg-zinc-900 p-1.5 shadow-xl">
-                <button
-                  :if={@c.status == "prete"}
-                  type="button"
-                  id={"chercher-internet-#{@c.id}"}
-                  phx-click="chercher_internet"
-                  phx-value-id={@c.id}
-                  class="block w-full rounded-xl px-3 py-2 text-left text-xs text-zinc-200 transition hover:bg-white/5"
-                >
-                  Chercher sur internet
-                </button>
-                <button
-                  type="button"
-                  id={"supprimer-contenu-#{@c.id}"}
-                  phx-click="delete_item"
-                  phx-value-kind="contenu"
-                  phx-value-id={@c.id}
-                  class="block w-full rounded-xl px-3 py-2 text-left text-xs text-rose-300 transition hover:bg-white/5"
-                >
-                  Supprimer
-                </button>
-              </div>
-            </details>
-          <% else %>
-            <button
-              type="button"
-              id={"supprimer-contenu-#{@c.id}"}
-              phx-click="delete_item"
-              phx-value-kind="contenu"
-              phx-value-id={@c.id}
-              class="rounded-full px-3 py-1.5 text-xs font-medium text-zinc-500 transition hover:bg-white/5 hover:text-rose-300"
-            >
-              Supprimer
-            </button>
-            <button
-              :if={@c.status == "prete"}
-              id={"chercher-internet-#{@c.id}"}
-              phx-click="chercher_internet"
-              phx-value-id={@c.id}
-              class="rounded-full bg-white/5 px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
-            >
-              Chercher sur internet
-            </button>
-            <button
-              :if={@c.status == "prete"}
-              id={"apprendre-ca-#{@c.id}"}
-              phx-click="apprendre_ca"
-              phx-value-id={@c.id}
-              class="rounded-full bg-white/5 px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
-            >
-              Apprendre ça
-            </button>
-          <% end %>
+                Chercher sur internet
+              </button>
+              <button
+                type="button"
+                id={"supprimer-contenu-#{@c.id}"}
+                phx-click="delete_item"
+                phx-value-kind="contenu"
+                phx-value-id={@c.id}
+                class="block w-full rounded-xl px-3 py-2 text-left text-xs text-rose-300 transition hover:bg-white/5"
+              >
+                Supprimer
+              </button>
+            </div>
+          </details>
         </div>
       </div>
     </article>
@@ -1598,50 +1566,68 @@ defmodule ScrollcardsWeb.HomeLive do
                 id="pastille-meta"
                 class="mx-auto mb-3 flex w-full max-w-[68rem] items-center justify-between gap-2 px-1 text-xs text-zinc-500"
               >
-                <span id="items-count" class="truncate">
+                <span id="items-count" class="flex min-w-0 items-center gap-2">
                   <button
                     id="items-btn"
+                    type="button"
                     phx-click="open_items"
-                    class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-emerald-300"
+                    class="flex size-9 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/5 hover:text-zinc-100"
+                    title={if @selected.kind == "fiches", do: "Fiches", else: "Contenus"}
+                    aria-label={if @selected.kind == "fiches", do: "Fiches", else: "Contenus"}
                   >
+                    <.icon name="hero-list-bullet" class="size-5" />
+                  </button>
+                  <span class="truncate text-xs text-zinc-500">
                     <%= if @selected.kind == "fiches" do %>
                       {@total_fiches} fiche(s)
                     <% else %>
                       {@contenus_total} contenu(s)
                     <% end %>
-                  </button>
+                  </span>
                 </span>
 
                 <div class="flex shrink-0 items-center gap-1">
                   <button
                     :if={@selected.kind == "fiches"}
                     id="new-fiche-btn"
+                    type="button"
                     phx-click="open_new_fiche"
-                    class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-emerald-300"
+                    class="flex size-9 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/5 hover:text-emerald-300"
+                    title="Ajouter une fiche"
+                    aria-label="Ajouter une fiche"
                   >
-                    + Fiche
+                    <.icon name="hero-document-plus" class="size-5" />
                   </button>
                   <button
                     :if={@selected.kind in ["fiches", "contenu"]}
                     id="more-btn"
+                    type="button"
                     phx-click="open_more"
-                    class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-emerald-300"
+                    class="flex size-9 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/5 hover:text-emerald-300"
+                    title="Ajouter"
+                    aria-label="Ajouter"
                   >
-                    + Ajouter
+                    <.icon name="hero-plus" class="size-5" />
                   </button>
                   <button
                     id="settings-btn"
+                    type="button"
                     phx-click="open_settings"
-                    class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-zinc-300"
+                    class="flex size-9 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/5 hover:text-zinc-100"
+                    title="Réglages"
+                    aria-label="Réglages"
                   >
-                    Réglages
+                    <.icon name="hero-cog-6-tooth" class="size-5" />
                   </button>
                   <button
                     id="delete-btn"
+                    type="button"
                     phx-click="open_delete"
-                    class="rounded-full px-2.5 py-1 transition hover:bg-white/5 hover:text-amber-300"
+                    class="flex size-9 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/5 hover:text-amber-300"
+                    title="Supprimer"
+                    aria-label="Supprimer"
                   >
-                    Supprimer
+                    <.icon name="hero-trash" class="size-5" />
                   </button>
                 </div>
               </div>

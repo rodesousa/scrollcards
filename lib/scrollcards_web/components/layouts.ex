@@ -80,9 +80,13 @@ defmodule ScrollcardsWeb.Layouts do
         id="user-menu-btn"
         phx-click="toggle_user_menu"
         aria-label="Menu du compte"
-        class="flex size-9 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-white/5 transition hover:ring-2 hover:ring-emerald-400/30"
+        class="flex aspect-square size-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-white/5 transition hover:ring-2 hover:ring-emerald-400/30"
       >
-        <img src={user_avatar(@current_scope)} alt="" class="size-full object-cover" />
+        <img
+          src={user_avatar(@current_scope)}
+          alt=""
+          class="aspect-square size-full object-cover"
+        />
       </button>
 
       <div
