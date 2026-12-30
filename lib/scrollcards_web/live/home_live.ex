@@ -50,9 +50,30 @@ defmodule ScrollcardsWeb.HomeLive do
       |> assign(:file_class, @file_class)
       |> assign_forms()
       |> load_pastilles()
-      |> auto_select()
 
     {:ok, socket}
+  end
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    socket = load_pastilles(socket)
+    requested = parse_id(params["pastille"])
+    current = selected_id(socket.assigns.selected)
+
+    cond do
+      requested != nil and requested != current and
+          Enum.any?(socket.assigns.pastilles, &(&1.id == requested)) ->
+        {:noreply, select_pastille(socket, requested)}
+
+      socket.assigns.selected == nil ->
+        case socket.assigns.pastilles do
+          [p | _] -> {:noreply, select_pastille(socket, p.id)}
+          [] -> {:noreply, socket}
+        end
+
+      true ->
+        {:noreply, socket}
+    end
   end
 
   ## Events
@@ -76,7 +97,7 @@ defmodule ScrollcardsWeb.HomeLive do
   end
 
   def handle_event("select", %{"id" => id}, socket) do
-    {:noreply, select_pastille(socket, String.to_integer(id))}
+    {:noreply, push_patch(socket, to: ~p"/?pastille=#{parse_id(id)}")}
   end
 
   def handle_event("validate", _params, socket) do
@@ -148,12 +169,16 @@ defmodule ScrollcardsWeb.HomeLive do
       {:ok, _} = Content.archive_pastille(pastille)
     end
 
-    {:noreply,
-     socket
-     |> assign(:modal, nil)
-     |> assign(:selected, nil)
-     |> load_pastilles()
-     |> auto_select()}
+    socket =
+      socket
+      |> assign(:modal, nil)
+      |> assign(:selected, nil)
+      |> load_pastilles()
+
+    case socket.assigns.pastilles do
+      [p | _] -> {:noreply, push_patch(socket, to: ~p"/?pastille=#{p.id}")}
+      [] -> {:noreply, push_patch(socket, to: ~p"/")}
+    end
   end
 
   def handle_event("open_settings", _params, socket) do
@@ -310,7 +335,7 @@ defmodule ScrollcardsWeb.HomeLive do
            socket
            |> assign(modal: nil, menu_open: false)
            |> load_pastilles()
-           |> select_pastille(pastille.id)}
+           |> push_patch(to: ~p"/?pastille=#{pastille.id}")}
 
         {:error, _changeset} ->
           {:noreply, put_flash(socket, :error, "URL de flux invalide.")}
@@ -343,7 +368,7 @@ defmodule ScrollcardsWeb.HomeLive do
          socket
          |> assign(modal: nil, matiere_creer: nil)
          |> load_pastilles()
-         |> select_pastille(pastille.id)}
+         |> push_patch(to: ~p"/?pastille=#{pastille.id}")}
 
       {:error, _} ->
         {:noreply, put_flash(socket, :error, "Nom obligatoire.")}
@@ -373,7 +398,7 @@ defmodule ScrollcardsWeb.HomeLive do
          socket
          |> assign(modal: nil, matiere_apprendre: nil)
          |> load_pastilles()
-         |> select_pastille(pastille.id)}
+         |> push_patch(to: ~p"/?pastille=#{pastille.id}")}
 
       {:error, _} ->
         {:noreply, put_flash(socket, :error, "Nom obligatoire.")}
@@ -412,7 +437,7 @@ defmodule ScrollcardsWeb.HomeLive do
          socket
          |> assign(modal: nil, cible: nil)
          |> load_pastilles()
-         |> select_pastille(pastille.id)}
+         |> push_patch(to: ~p"/?pastille=#{pastille.id}")}
 
       {:error, _} ->
         {:noreply, put_flash(socket, :error, "Nom obligatoire.")}
@@ -481,15 +506,17 @@ defmodule ScrollcardsWeb.HomeLive do
     |> assign(:form_ca, to_form(%{"name" => "", "prompt" => ""}, as: :ca))
   end
 
-  defp load_pastilles(socket) do
-    assign(socket, :pastilles, Content.list_pastilles(socket.assigns.current_user.id))
+  defp parse_id(nil), do: nil
+
+  defp parse_id(id) do
+    case Integer.parse(to_string(id)) do
+      {n, _} -> n
+      :error -> nil
+    end
   end
 
-  defp auto_select(socket) do
-    case socket.assigns.pastilles do
-      [p | _] -> select_pastille(socket, p.id)
-      [] -> socket
-    end
+  defp load_pastilles(socket) do
+    assign(socket, :pastilles, Content.list_pastilles(socket.assigns.current_user.id))
   end
 
   defp select_pastille(socket, id) do

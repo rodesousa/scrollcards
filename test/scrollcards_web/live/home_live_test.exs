@@ -113,6 +113,37 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     refute has_element?(view, "#random-avatar")
   end
 
+  test "la pastille sélectionnée est dans l'URL et restaurée au rechargement", %{conn: conn} do
+    user = user()
+
+    {:ok, p1} =
+      Content.create_pastille(user, %{kind: "contenu", status: "prete", name: "Premiere"})
+
+    {:ok, _} =
+      Content.create_contenu(p1, %{title: "Contenu de la premiere", body: "x", position: 0})
+
+    {:ok, p2} =
+      Content.create_pastille(user, %{kind: "contenu", status: "prete", name: "Deuxieme"})
+
+    {:ok, _} =
+      Content.create_contenu(p2, %{title: "Contenu de la deuxieme", body: "x", position: 0})
+
+    conn = login(conn, user)
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    view |> element("#pastille-#{p2.id}") |> render_click()
+    assert_patch(view, ~p"/?pastille=#{p2.id}")
+    assert render(view) =~ "Contenu de la deuxieme"
+
+    {:ok, reloaded, _html} = live(conn, ~p"/?pastille=#{p2.id}")
+    assert render(reloaded) =~ "Contenu de la deuxieme"
+    refute render(reloaded) =~ "Contenu de la premiere"
+
+    # Un id inconnu retombe sur la première pastille
+    {:ok, fallback, _html} = live(conn, ~p"/?pastille=999999")
+    assert render(fallback) =~ "Contenu de la premiere"
+  end
+
   test "le lien saisi à la création d'un contenu est transmis au job", %{conn: conn} do
     user = user()
     conn = login(conn, user)
