@@ -80,12 +80,14 @@ defmodule ScrollcardsWeb.Layouts do
         id="user-menu-btn"
         phx-click="toggle_user_menu"
         aria-label="Menu du compte"
-        class="flex aspect-square size-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-white/5 transition hover:ring-2 hover:ring-emerald-400/30"
+        class="flex items-center justify-center overflow-hidden rounded-full border border-white/10 bg-white/5 transition hover:ring-2 hover:ring-emerald-400/30"
+        style="width: 36px; height: 36px; min-width: 36px; min-height: 36px; flex: 0 0 auto; padding: 0; line-height: 0;"
       >
         <img
           src={user_avatar(@current_scope)}
           alt=""
-          class="aspect-square size-full object-cover"
+          class="object-cover"
+          style="display: block; width: 100%; height: 100%; object-fit: cover;"
         />
       </button>
 
@@ -99,8 +101,16 @@ defmodule ScrollcardsWeb.Layouts do
         ]}
       >
         <div class="flex items-center gap-3">
-          <span class="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-white/5">
-            <img src={user_avatar(@current_scope)} alt="" class="size-full object-cover" />
+          <span
+            class="flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-white/5"
+            style="width: 48px; height: 48px; min-width: 48px; min-height: 48px; padding: 0; line-height: 0;"
+          >
+            <img
+              src={user_avatar(@current_scope)}
+              alt=""
+              class="object-cover"
+              style="display: block; width: 100%; height: 100%; object-fit: cover;"
+            />
           </span>
           <div class="min-w-0">
             <p class="truncate text-xs font-medium text-zinc-200">{@current_scope.email}</p>
