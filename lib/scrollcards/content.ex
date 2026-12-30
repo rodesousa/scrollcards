@@ -229,7 +229,7 @@ defmodule Scrollcards.Content do
       on: s.id == a.source_contenu_id,
       where: c.pastille_id == ^pastille_id,
       order_by: [asc: a.id],
-      select: {a.cible_contenu_id, %{id: s.id, title: s.title}}
+      select: {a.cible_contenu_id, %{id: s.id, title: s.title, prompt: a.prompt}}
     )
     |> Repo.all()
     |> Map.new()

@@ -124,7 +124,8 @@ defmodule Scrollcards.Workers.Plan do
         {:ok, _} =
           Content.create_contenu_association(%{
             source_contenu_id: source_id,
-            cible_contenu_id: contenu.id
+            cible_contenu_id: contenu.id,
+            prompt: inputs["search_prompt"]
           })
       end
 

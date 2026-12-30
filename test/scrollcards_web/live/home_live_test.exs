@@ -256,6 +256,7 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     assert job.inputs["web"] == true
     assert job.inputs["single"] == true
     assert job.inputs["source_contenu_id"] == contenu.id
+    assert job.inputs["search_prompt"] == "trouve des exemples"
   end
 
   test "reponse de recherche : prête carte complète, contenu comme les autres, provenance", %{
@@ -302,7 +303,8 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     {:ok, _assoc} =
       Content.create_contenu_association(%{
         source_contenu_id: source.id,
-        cible_contenu_id: cible.id
+        cible_contenu_id: cible.id,
+        prompt: "une question longue qui doit etre tronquee dans le bouton"
       })
 
     {:ok, view2, _html} = live(conn, ~p"/?pastille=#{pastille.id}")
@@ -314,6 +316,9 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     {:ok, view3, _html} = live(conn, ~p"/?pastille=#{pastille.id}")
     assert has_element?(view3, "#reponse-#{source.id}:not([disabled])")
     assert has_element?(view3, "#provenance-#{cible.id}")
+    prov_html = view3 |> element("#provenance-#{cible.id}") |> render()
+    assert prov_html =~ "une question longue qui doit etre tronquee"
+    assert prov_html =~ ~s(title="une question longue qui doit etre tronquee dans le bouton")
 
     view3 |> element("#reponse-#{source.id}") |> render_click()
     assert_patch(view3, ~p"/?pastille=#{pastille.id}&contenu=#{cible.id}")

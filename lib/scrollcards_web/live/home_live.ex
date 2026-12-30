@@ -521,7 +521,8 @@ defmodule ScrollcardsWeb.HomeLive do
             "more" => true,
             "web" => true,
             "single" => true,
-            "source_contenu_id" => contenu.id
+            "source_contenu_id" => contenu.id,
+            "search_prompt" => prompt
           }
         })
         |> tap(fn {:ok, job} -> GenerationQueue.enqueue_plan(job.id, user.id) end)
@@ -1274,9 +1275,10 @@ defmodule ScrollcardsWeb.HomeLive do
               id={"provenance-#{@c.id}"}
               phx-click="open_contenu"
               phx-value-id={prov.id}
-              class="max-w-56 truncate rounded-full bg-white/5 px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
+              class="w-48 max-w-full truncate rounded-full bg-white/5 px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
+              title={prov.prompt || "Provenance : #{prov.title}"}
             >
-              Provenance : {prov.title}
+              {if prov.prompt not in [nil, ""], do: prov.prompt, else: "Provenance : #{prov.title}"}
             </button>
           <% end %>
           <%= case Map.get(@search_states, @c.id) do %>

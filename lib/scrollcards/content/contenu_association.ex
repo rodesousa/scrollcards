@@ -3,6 +3,7 @@ defmodule Scrollcards.Content.ContenuAssociation do
   import Ecto.Changeset
 
   schema "contenu_associations" do
+    field :prompt, :string
     belongs_to :source_contenu, Scrollcards.Content.Contenu
     belongs_to :cible_contenu, Scrollcards.Content.Contenu
 
@@ -11,7 +12,7 @@ defmodule Scrollcards.Content.ContenuAssociation do
 
   def changeset(association, attrs) do
     association
-    |> cast(attrs, [:source_contenu_id, :cible_contenu_id])
+    |> cast(attrs, [:source_contenu_id, :cible_contenu_id, :prompt])
     |> validate_required([:source_contenu_id, :cible_contenu_id])
     |> unique_constraint(:cible_contenu_id)
   end
