@@ -380,7 +380,8 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     refute has_element?(view, "#desktop-random-avatar-btn")
     refute has_element?(view, "#desktop-download-btn")
     assert length(content_articles(view)) == 3
-    assert render(view) =~ "3 contenu(s)"
+    assert view |> element("#desktop-topbar > span") |> render() =~ "Premiere"
+    refute render(view) =~ "contenu(s)"
     refute has_element?(view, "#card-next")
 
     view |> element("#user-menu-btn") |> render_click()
@@ -392,6 +393,7 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     target = Enum.at(contenus, 2)
     render_patch(view, ~p"/?pastille=#{p1.id}&contenu=#{target.id}")
     assert has_element?(view, "#contenu-#{target.id}")
+    assert has_element?(view, "#contenu-focus-#{target.id}[phx-hook='ScrollIntoView']")
     assert render(view) =~ "Titre 2"
 
     view |> form("#source-search-form", q: "Deux") |> render_change()

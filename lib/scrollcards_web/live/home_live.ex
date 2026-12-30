@@ -693,9 +693,13 @@ defmodule ScrollcardsWeb.HomeLive do
 
     with %Content.Pastille{id: pastille_id, kind: kind}
          when kind != "fiches" and not is_nil(contenu_id) <- socket.assigns.selected,
-         %Content.Contenu{} <- Content.get_contenu(pastille_id, contenu_id),
+         %Content.Contenu{} = contenu <- Content.get_contenu(pastille_id, contenu_id),
          index when is_integer(index) <- Content.contenu_index(pastille_id, contenu_id) do
       limit = max(socket.assigns.contenus_limit, index + 1)
+
+      socket =
+        socket
+        |> assign(:focus_contenu, contenu)
 
       if limit > socket.assigns.contenus_limit do
         socket
@@ -705,7 +709,7 @@ defmodule ScrollcardsWeb.HomeLive do
         socket
       end
     else
-      _ -> socket
+      _ -> assign(socket, :focus_contenu, nil)
     end
   end
 
@@ -1055,6 +1059,7 @@ defmodule ScrollcardsWeb.HomeLive do
   attr :fig_pending, :any, required: true
   attr :search_states, :map, default: %{}
   attr :provenances, :map, default: %{}
+  attr :focus, :boolean, default: false
   attr :desktop, :boolean, default: false
 
   defp contenu_card(assigns) do
@@ -1066,6 +1071,13 @@ defmodule ScrollcardsWeb.HomeLive do
       data-kind="contenu"
       class="rounded-3xl border border-white/10 bg-white/[0.03] p-5 lg:p-6"
     >
+      <div
+        :if={@focus}
+        id={"contenu-focus-#{@c.id}"}
+        phx-hook="ScrollIntoView"
+        class="scroll-mt-24"
+      >
+      </div>
       <h2 class="text-base leading-snug font-semibold text-zinc-100 lg:text-lg">
         {@c.title}
       </h2>
@@ -1495,16 +1507,11 @@ defmodule ScrollcardsWeb.HomeLive do
               id="desktop-topbar"
               class="mb-3 flex items-center justify-between gap-3 border-b border-white/10 pb-3"
             >
-              <span class="min-w-0 flex-1 truncate text-xs text-zinc-500">
+              <span class="min-w-0 flex-1 truncate text-lg font-semibold text-zinc-100">
                 <%= if @selected do %>
-                  {@selected.name} ·
-                  <%= if @selected.kind == "fiches" do %>
-                    {@total_fiches} fiche(s)
-                  <% else %>
-                    {@contenus_total} contenu(s)
-                  <% end %>
+                  {@selected.name}
                 <% else %>
-                  <span class="tracking-widest uppercase">Main</span>
+                  <span class="text-xs tracking-widest text-zinc-500 uppercase">Main</span>
                 <% end %>
               </span>
               <div class="flex shrink-0 items-center gap-1">
@@ -1813,6 +1820,7 @@ defmodule ScrollcardsWeb.HomeLive do
                   fig_pending={@contenu_fig_pending}
                   search_states={@search_states}
                   provenances={@provenances}
+                  focus={@focus_contenu != nil and @focus_contenu.id == c.id}
                 />
 
                 <div

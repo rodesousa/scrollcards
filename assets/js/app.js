@@ -114,6 +114,13 @@ const Hooks = {
       this.el.removeEventListener("click", this.onClick)
     }
   },
+  ScrollIntoView: {
+    mounted() {
+      requestAnimationFrame(() => {
+        this.el.scrollIntoView({behavior: "smooth", block: "start"})
+      })
+    }
+  },
   // Signale au serveur que la carte est visible depuis ~1 s (génération à la demande),
   // et prévient quand elle quitte l'écran (annulation du job encore en attente).
   Need: {
@@ -224,7 +231,9 @@ if (!window.__scrollcardsDetailsDismiss) {
   window.__scrollcardsDetailsDismiss = true
   document.addEventListener("click", (e) => {
     document.querySelectorAll("details[open]").forEach((d) => {
-      if (!d.contains(e.target)) d.removeAttribute("open")
+      if (!d.contains(e.target) || e.target.closest("button[phx-click]")) {
+        d.removeAttribute("open")
+      }
     })
   })
 }
