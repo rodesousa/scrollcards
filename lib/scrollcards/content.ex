@@ -2,7 +2,17 @@ defmodule Scrollcards.Content do
   import Ecto.Query
 
   alias Scrollcards.Repo
-  alias Scrollcards.Content.{Pastille, Contenu, Fiche, FicheState, ReviewLog, GenerationJob}
+
+  alias Scrollcards.Content.{
+    Pastille,
+    Contenu,
+    Fiche,
+    FicheState,
+    ReviewLog,
+    GenerationJob,
+    ContenuAssociation
+  }
+
   alias Scrollcards.Content.{Media, FicheMedia}
 
   ## Pastilles
@@ -129,6 +139,71 @@ defmodule Scrollcards.Content do
   def get_contenu!(id), do: Repo.get!(Contenu, id)
 
   def delete_contenu(%Contenu{} = contenu), do: Repo.delete(contenu)
+
+  def get_contenu(pastille_id, id) do
+    Repo.get_by(Contenu, id: id, pastille_id: pastille_id)
+  end
+
+  def create_contenu_association(attrs) do
+    %ContenuAssociation{}
+    |> ContenuAssociation.changeset(attrs)
+    |> Repo.insert()
+  end
+
+  @doc """
+  Pour chaque contenu source d'une pastille, l'état de sa recherche web associée :
+  `:pending` si un job de recherche est encore en cours, `{:ready, cible_id}` si
+  le contenu réponse a été créé. Absent si aucune recherche n'a été lancée.
+  """
+  def search_states(pastille_id) do
+    ready =
+      from(a in ContenuAssociation,
+        join: c in Contenu,
+        on: c.id == a.cible_contenu_id,
+        where: c.pastille_id == ^pastille_id,
+        order_by: [asc: a.id],
+        select: {a.source_contenu_id, a.cible_contenu_id}
+      )
+      |> Repo.all()
+      |> Map.new()
+      |> Map.new(fn {source_id, cible_id} -> {source_id, {:ready, cible_id}} end)
+
+    pending_ids =
+      from(j in GenerationJob,
+        where:
+          j.pastille_id == ^pastille_id and j.kind == "contenu" and
+            j.status in ["queued", "running"],
+        where: fragment("?->>'source_contenu_id' IS NOT NULL", j.inputs),
+        order_by: [asc: j.id],
+        select: fragment("?->>'source_contenu_id'", j.inputs)
+      )
+      |> Repo.all()
+      |> Enum.flat_map(fn value ->
+        case Integer.parse(to_string(value)) do
+          {id, _} -> [id]
+          :error -> []
+        end
+      end)
+
+    Enum.reduce(pending_ids, ready, fn source_id, acc ->
+      Map.put_new(acc, source_id, :pending)
+    end)
+  end
+
+  @doc "Pour chaque contenu cible, le contenu source qui est à sa provenance."
+  def contenu_provenances(pastille_id) do
+    from(a in ContenuAssociation,
+      join: c in Contenu,
+      on: c.id == a.cible_contenu_id,
+      join: s in Contenu,
+      on: s.id == a.source_contenu_id,
+      where: c.pastille_id == ^pastille_id,
+      order_by: [asc: a.id],
+      select: {a.cible_contenu_id, %{id: s.id, title: s.title}}
+    )
+    |> Repo.all()
+    |> Map.new()
+  end
 
   def list_fiches(pastille_id) do
     from(f in Fiche,

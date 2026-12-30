@@ -255,6 +255,72 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     assert job.inputs["more"] == true
     assert job.inputs["web"] == true
     assert job.inputs["single"] == true
+    assert job.inputs["source_contenu_id"] == contenu.id
+  end
+
+  test "reponse de recherche : chargement, bouton réponse, url contenu et provenance", %{
+    conn: conn
+  } do
+    user = user()
+
+    {:ok, pastille} =
+      Content.create_pastille(user, %{kind: "contenu", status: "prete", name: "Recherche"})
+
+    {:ok, source} =
+      Content.create_contenu(pastille, %{title: "Source titre", body: "Corps source", position: 0})
+
+    {:ok, _job} =
+      Content.create_generation_job(%{
+        user_id: user.id,
+        pastille_id: pastille.id,
+        kind: "contenu",
+        prompt: "x",
+        inputs: %{
+          "more" => true,
+          "web" => true,
+          "single" => true,
+          "source_contenu_id" => source.id
+        }
+      })
+
+    conn = login(conn, user)
+    {:ok, view, _html} = live(conn, ~p"/?pastille=#{pastille.id}")
+
+    # En attente : bouton désactivé
+    assert has_element?(view, "#reponse-#{source.id}[disabled]")
+    assert view |> element("#reponse-#{source.id}") |> render() =~ "Réponse…"
+
+    # Réponse prête
+    {:ok, cible} =
+      Content.create_contenu(pastille, %{
+        title: "Recherche associé: Titre reponse",
+        body: "Reponse body",
+        position: 1
+      })
+
+    {:ok, _assoc} =
+      Content.create_contenu_association(%{
+        source_contenu_id: source.id,
+        cible_contenu_id: cible.id
+      })
+
+    {:ok, view2, _html} = live(conn, ~p"/?pastille=#{pastille.id}")
+    assert has_element?(view2, "#reponse-#{source.id}")
+    assert has_element?(view2, "#provenance-#{cible.id}")
+
+    view2 |> element("#reponse-#{source.id}") |> render_click()
+    assert_patch(view2, ~p"/?pastille=#{pastille.id}&contenu=#{cible.id}")
+    assert has_element?(view2, "#modal-contenu-focus")
+    assert render(view2) =~ "Reponse body"
+    assert has_element?(view2, "#contenu-focus-provenance")
+
+    view2 |> element("#contenu-focus-provenance") |> render_click()
+    assert_patch(view2, ~p"/?pastille=#{pastille.id}&contenu=#{source.id}")
+    assert render(view2) =~ "Corps source"
+
+    view2 |> element("#contenu-focus-x") |> render_click()
+    assert_patch(view2, ~p"/?pastille=#{pastille.id}")
+    refute has_element?(view2, "#modal-contenu-focus")
   end
 
   test "ajouter une fiche manuellement en mode question", %{conn: conn} do

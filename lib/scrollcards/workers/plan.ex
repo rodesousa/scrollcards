@@ -86,6 +86,7 @@ defmodule Scrollcards.Workers.Plan do
 
   defp create_contenus(pastille, contenus, inputs, existing, docs) do
     base = base_position(pastille.id, "contenu")
+    source_id = parse_contenu_id(inputs["source_contenu_id"])
 
     contenus
     |> Enum.map(fn item ->
@@ -100,11 +101,13 @@ defmodule Scrollcards.Workers.Plan do
     |> Enum.take(if(inputs["single"] == true, do: 1, else: GenerationQueue.max_items()))
     |> Enum.with_index(base)
     |> Enum.map(fn {item, i} ->
+      title = if source_id, do: "Recherche associé: " <> item.title, else: item.title
+
       {:ok, contenu} =
         Content.create_contenu(
           pastille,
           %{
-            title: item.title,
+            title: title,
             position: i,
             body: "",
             status: "en_cours",
@@ -112,9 +115,28 @@ defmodule Scrollcards.Workers.Plan do
           }
         )
 
+      if source_id do
+        {:ok, _} =
+          Content.create_contenu_association(%{
+            source_contenu_id: source_id,
+            cible_contenu_id: contenu.id
+          })
+      end
+
       contenu
     end)
   end
+
+  defp parse_contenu_id(value) when is_integer(value), do: value
+
+  defp parse_contenu_id(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {id, _} -> id
+      :error -> nil
+    end
+  end
+
+  defp parse_contenu_id(_), do: nil
 
   defp create_fiches(pastille, fiches, inputs, existing, docs) do
     base = base_position(pastille.id, "fiche")
