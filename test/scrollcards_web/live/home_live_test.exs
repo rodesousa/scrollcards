@@ -357,9 +357,8 @@ defmodule ScrollcardsWeb.HomeLiveTest do
 
     assert has_element?(view, "#desktop-topbar")
     refute has_element?(view, "header")
-    assert has_element?(view, "#user-avatar-random")
-    assert has_element?(view, "#user-logout")
-    refute has_element?(view, "#user-menu-btn")
+    assert has_element?(view, "#user-menu-btn")
+    refute has_element?(view, "#user-menu")
     assert has_element?(view, "#source-search-form")
     assert has_element?(view, "#desktop-items-btn")
     assert has_element?(view, "#desktop-settings-btn")
@@ -373,6 +372,11 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     view |> element("#card-next") |> render_click()
     assert render(view) =~ "2 sur 3"
     assert render(view) =~ "Titre 1"
+
+    view |> element("#user-menu-btn") |> render_click()
+    assert has_element?(view, "#user-menu")
+    assert view |> element("#user-menu") |> render() =~ user.email
+    view |> element("#user-menu-btn") |> render_click()
 
     # ?contenu=<id> affiche directement ce contenu dans le carrousel
     target = Enum.at(contenus, 2)
