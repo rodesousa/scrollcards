@@ -159,53 +159,77 @@ defmodule Scrollcards.Content do
   end
 
   @doc """
-  Pour chaque contenu source d'une pastille, l'état de sa recherche web associée :
-  `:pending` si un job de recherche est encore en cours ou si le contenu réponse
-  n'est pas encore entièrement prêt, `{:ready, cible_id}` quand toute la carte
-  réponse est prête. Absent si aucune recherche n'a été lancée.
+  Pour chaque contenu source d'une pastille, la liste de ses recherches web
+  associées (de la plus récente à la plus ancienne). Chaque entrée est une map
+  `%{status: :pending | :ready, prompt: ..., cible_id: id | nil, at: inserted_at}`.
   """
   def search_states(pastille_id) do
-    ready =
+    assoc_entries =
       from(a in ContenuAssociation,
         join: c in Contenu,
         on: c.id == a.cible_contenu_id,
-        where: c.pastille_id == ^pastille_id and c.status == "prete",
-        order_by: [asc: a.id],
-        select: {a.source_contenu_id, a.cible_contenu_id}
+        where: c.pastille_id == ^pastille_id,
+        order_by: [desc: a.id],
+        select:
+          {a.source_contenu_id,
+           %{
+             cible_id: c.id,
+             cible_status: c.status,
+             prompt: a.prompt,
+             at: a.inserted_at
+           }}
       )
       |> Repo.all()
-      |> Map.new(fn {source_id, cible_id} -> {source_id, {:ready, cible_id}} end)
+      |> Enum.map(fn {source_id, entry} ->
+        status = if entry.cible_status == "prete", do: :ready, else: :pending
 
-    pending_job_ids =
+        {source_id,
+         %{
+           status: status,
+           cible_id: entry.cible_id,
+           prompt: entry.prompt,
+           at: entry.at
+         }}
+      end)
+
+    pending_job_entries =
       from(j in GenerationJob,
         where:
           j.pastille_id == ^pastille_id and j.kind == "contenu" and
             j.status in ["queued", "running"],
         where: fragment("?->>'source_contenu_id' IS NOT NULL", j.inputs),
-        order_by: [asc: j.id],
-        select: fragment("?->>'source_contenu_id'", j.inputs)
+        order_by: [desc: j.id],
+        select:
+          {fragment("?->>'source_contenu_id'", j.inputs),
+           %{
+             prompt: fragment("?->>'search_prompt'", j.inputs),
+             at: j.inserted_at
+           }}
       )
       |> Repo.all()
-      |> Enum.flat_map(fn value ->
-        case Integer.parse(to_string(value)) do
-          {id, _} -> [id]
-          :error -> []
+      |> Enum.flat_map(fn {source_value, entry} ->
+        case Integer.parse(to_string(source_value)) do
+          {source_id, _} ->
+            [{source_id, %{status: :pending, cible_id: nil, prompt: entry.prompt, at: entry.at}}]
+
+          :error ->
+            []
         end
       end)
 
-    pending_assoc_ids =
-      from(a in ContenuAssociation,
-        join: c in Contenu,
-        on: c.id == a.cible_contenu_id,
-        where: c.pastille_id == ^pastille_id and c.status != "prete",
-        select: a.source_contenu_id
-      )
-      |> Repo.all()
-
-    Enum.reduce(pending_job_ids ++ pending_assoc_ids, ready, fn source_id, acc ->
-      Map.put_new(acc, source_id, :pending)
+    (assoc_entries ++ pending_job_entries)
+    |> Enum.group_by(fn {source_id, _} -> source_id end, fn {_, entry} -> entry end)
+    |> Map.new(fn {source_id, entries} ->
+      {source_id, Enum.sort_by(entries, &entry_timestamp/1, :desc)}
     end)
   end
+
+  defp entry_timestamp(%{at: %DateTime{} = at}), do: DateTime.to_unix(at, :microsecond)
+
+  defp entry_timestamp(%{at: %NaiveDateTime{} = at}),
+    do: NaiveDateTime.diff(at, ~N[1970-01-01 00:00:00], :microsecond)
+
+  defp entry_timestamp(_), do: 0
 
   @doc "Position (0-based) d'un contenu dans sa pastille, selon l'ordre d'affichage."
   def contenu_index(pastille_id, contenu_id) do

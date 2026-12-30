@@ -959,6 +959,10 @@ defmodule ScrollcardsWeb.HomeLive do
   defp rating_atom("easy"), do: {:ok, :easy}
   defp rating_atom(_), do: :error
 
+  defp format_ajout(%DateTime{} = dt), do: Calendar.strftime(dt, "%d/%m/%Y %H:%M")
+  defp format_ajout(%NaiveDateTime{} = dt), do: Calendar.strftime(dt, "%d/%m/%Y %H:%M")
+  defp format_ajout(_), do: ""
+
   defp initial(name), do: name |> to_string() |> String.first() |> to_string() |> String.upcase()
 
   ## Composant matière : UN seul élément (fichier local ou lien externe), avec un x
@@ -1065,6 +1069,9 @@ defmodule ScrollcardsWeb.HomeLive do
       <h2 class="text-base leading-snug font-semibold text-zinc-100 lg:text-lg">
         {@c.title}
       </h2>
+      <p id={"contenu-date-#{@c.id}"} class="mt-1 text-[11px] text-zinc-600">
+        Ajouté le {format_ajout(@c.inserted_at)}
+      </p>
 
       <%= if contenu_youtube?(@c) do %>
         <div
@@ -1233,34 +1240,79 @@ defmodule ScrollcardsWeb.HomeLive do
               id={"provenance-#{@c.id}"}
               phx-click="open_contenu"
               phx-value-id={prov.id}
-              class="w-48 max-w-full truncate rounded-full bg-white/5 px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
+              class="flex max-w-full items-center gap-1.5 rounded-full bg-white/5 px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
               title={prov.prompt || "Provenance : #{prov.title}"}
             >
-              {if prov.prompt not in [nil, ""], do: prov.prompt, else: "Provenance : #{prov.title}"}
+              <.icon name="hero-arrow-uturn-left" class="size-4 shrink-0" />
+              <span class="w-40 truncate text-left">
+                {if prov.prompt not in [nil, ""],
+                  do: prov.prompt,
+                  else: "Provenance : #{prov.title}"}
+              </span>
             </button>
           <% end %>
-          <%= case Map.get(@search_states, @c.id) do %>
-            <% :pending -> %>
-              <button
-                type="button"
-                id={"reponse-#{@c.id}"}
-                disabled
-                class="flex items-center gap-1.5 rounded-full bg-white/5 px-3.5 py-1.5 text-xs font-medium text-zinc-400"
-              >
-                <span class="size-3 animate-spin rounded-full border-2 border-zinc-500 border-t-emerald-300"></span>
-                Réponse…
-              </button>
-            <% {:ready, cible_id} -> %>
-              <button
-                type="button"
-                id={"reponse-#{@c.id}"}
-                phx-click="open_contenu"
-                phx-value-id={cible_id}
-                class="rounded-full bg-emerald-400/15 px-3.5 py-1.5 text-xs font-medium text-emerald-300 transition hover:bg-emerald-400/25"
-              >
-                Réponse
-              </button>
-            <% _ -> %>
+          <%= case Map.get(@search_states, @c.id, []) do %>
+            <% [] -> %>
+            <% [entry] -> %>
+              <%= if entry.status == :pending do %>
+                <button
+                  type="button"
+                  id={"reponse-#{@c.id}"}
+                  disabled
+                  title={entry.prompt}
+                  class="flex max-w-full items-center gap-1.5 rounded-full bg-white/5 px-3.5 py-1.5 text-xs font-medium text-zinc-400"
+                >
+                  <span class="size-3 shrink-0 animate-spin rounded-full border-2 border-zinc-500 border-t-emerald-300"></span>
+                  <span class="w-40 truncate text-left">{entry.prompt || "Recherche en cours…"}</span>
+                </button>
+              <% else %>
+                <button
+                  type="button"
+                  id={"reponse-#{@c.id}"}
+                  phx-click="open_contenu"
+                  phx-value-id={entry.cible_id}
+                  title={entry.prompt}
+                  class="flex max-w-full items-center gap-1.5 rounded-full bg-emerald-400/15 px-3.5 py-1.5 text-xs font-medium text-emerald-300 transition hover:bg-emerald-400/25"
+                >
+                  <.icon name="hero-magnifying-glass" class="size-4 shrink-0" />
+                  <span class="w-40 truncate text-left">{entry.prompt}</span>
+                </button>
+              <% end %>
+            <% entries -> %>
+              <details class="relative" id={"reponse-menu-#{@c.id}"}>
+                <summary class="flex cursor-pointer list-none items-center gap-1.5 rounded-full bg-emerald-400/15 px-3.5 py-1.5 text-xs font-medium text-emerald-300 transition hover:bg-emerald-400/25">
+                  <.icon name="hero-magnifying-glass" class="size-4 shrink-0" />
+                  Recherches ({length(entries)})
+                </summary>
+                <div class="absolute right-0 bottom-11 z-10 w-64 rounded-2xl border border-white/10 bg-zinc-900 p-1.5 shadow-xl">
+                  <div :for={{entry, idx} <- Enum.with_index(entries)}>
+                    <%= if entry.status == :pending do %>
+                      <button
+                        type="button"
+                        id={"reponse-item-#{@c.id}-#{idx}"}
+                        disabled
+                        title={entry.prompt}
+                        class="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs text-zinc-400"
+                      >
+                        <span class="size-3 shrink-0 animate-spin rounded-full border-2 border-zinc-600 border-t-emerald-300"></span>
+                        <span class="min-w-0 flex-1 truncate">{entry.prompt || "Recherche en cours…"}</span>
+                      </button>
+                    <% else %>
+                      <button
+                        type="button"
+                        id={"reponse-item-#{@c.id}-#{idx}"}
+                        phx-click="open_contenu"
+                        phx-value-id={entry.cible_id}
+                        title={entry.prompt}
+                        class="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs text-zinc-200 transition hover:bg-white/5"
+                      >
+                        <.icon name="hero-magnifying-glass" class="size-4 shrink-0" />
+                        <span class="min-w-0 flex-1 truncate">{entry.prompt}</span>
+                      </button>
+                    <% end %>
+                  </div>
+                </div>
+              </details>
           <% end %>
           <button
             :if={@c.status == "prete"}

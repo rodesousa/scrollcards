@@ -270,7 +270,7 @@ defmodule ScrollcardsWeb.HomeLiveTest do
     {:ok, source} =
       Content.create_contenu(pastille, %{title: "Source titre", body: "Corps source", position: 0})
 
-    {:ok, _job} =
+    {:ok, job} =
       Content.create_generation_job(%{
         user_id: user.id,
         pastille_id: pastille.id,
@@ -280,18 +280,25 @@ defmodule ScrollcardsWeb.HomeLiveTest do
           "more" => true,
           "web" => true,
           "single" => true,
-          "source_contenu_id" => source.id
+          "source_contenu_id" => source.id,
+          "search_prompt" => "ma recherche"
         }
       })
 
     conn = login(conn, user)
     {:ok, view, _html} = live(conn, ~p"/?pastille=#{pastille.id}")
 
-    # En attente : bouton désactivé
+    # En attente : bouton désactivé affichant le prompt
     assert has_element?(view, "#reponse-#{source.id}[disabled]")
-    assert view |> element("#reponse-#{source.id}") |> render() =~ "Réponse…"
+    assert view |> element("#reponse-#{source.id}") |> render() =~ "ma recherche"
 
-    # Le titre est créé mais la carte n'est pas prête : toujours en attente
+    # Date d'ajout visible sur la carte
+    assert has_element?(view, "#contenu-date-#{source.id}")
+    assert render(view) =~ "Ajouté le "
+
+    # Le job est fini, le titre est créé mais la carte n'est pas prête : toujours en attente
+    {:ok, _job} = Content.update_generation_job(job, %{status: "done"})
+
     {:ok, cible} =
       Content.create_contenu(pastille, %{
         title: "Recherche associé: Titre reponse",
@@ -315,6 +322,7 @@ defmodule ScrollcardsWeb.HomeLiveTest do
 
     {:ok, view3, _html} = live(conn, ~p"/?pastille=#{pastille.id}")
     assert has_element?(view3, "#reponse-#{source.id}:not([disabled])")
+    assert view3 |> element("#reponse-#{source.id}") |> render() =~ "une question longue"
     assert has_element?(view3, "#provenance-#{cible.id}")
     prov_html = view3 |> element("#provenance-#{cible.id}") |> render()
     assert prov_html =~ "une question longue qui doit etre tronquee"
